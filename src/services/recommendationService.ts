@@ -179,11 +179,6 @@ class RecommendationService {
     return /\bpodcast\b|\baudiolibro\b/.test(text);
   }
 
-  private isPodcastQuery(query: string): boolean {
-    const lower = (query || '').toLowerCase();
-    return /\bpodcast\b|\baudiolibro\b|\bepisodio\b|\bcap[ií]tulo\b/.test(lower);
-  }
-
   private getDislikedProfile(): {
     dislikedTrackIds: Set<string>;
     dislikedArtistCounts: Map<string, number>;
@@ -241,18 +236,20 @@ class RecommendationService {
   }
 
   /**
-   * Analyze user tastes and return weighted top artists & keywords (music only — strictly excludes podcasts & disliked artists)
+   * Analyze user tastes and return weighted top artists strictly from explicit preferences
+   * (Favorites & saved Library playlists/albums) — never from casual playback or search history,
+   * and strictly excluding podcasts & disliked/blocked artists.
    */
   analyzeTastes(
     likedTracks: Track[],
     playlists: Playlist[],
-    searchHistory: string[],
-    recentTracks: Track[] = []
+    _searchHistory: string[] = [],
+    _recentTracks: Track[] = []
   ): { artist: string; score: number }[] {
     const scores: Record<string, number> = {};
     const { dislikedArtistCounts, blockedArtists } = this.getDislikedProfile();
 
-    // 1. Liked tracks (weight 3)
+    // 1. Liked tracks / Favorites (weight 3 — explicit positive signal)
     for (const track of likedTracks) {
       if (this.isPodcastTrack(track)) continue;
       const artist = this.cleanArtistName(track.artist);
@@ -261,16 +258,7 @@ class RecommendationService {
       }
     }
 
-    // 2. Recent plays (weight 3 - strong current listener intent)
-    for (const track of recentTracks) {
-      if (this.isPodcastTrack(track)) continue;
-      const artist = this.cleanArtistName(track.artist);
-      if (artist) {
-        scores[artist] = (scores[artist] || 0) + 3;
-      }
-    }
-
-    // 3. Playlist tracks (weight 2)
+    // 2. Saved Playlists & Albums in Library (weight 2 — explicit collection signal)
     for (const pl of playlists) {
       for (const track of pl.tracks) {
         if (this.isPodcastTrack(track)) continue;
@@ -281,18 +269,7 @@ class RecommendationService {
       }
     }
 
-    // 4. Search history (weight 1)
-    for (const query of searchHistory) {
-      const term = query.trim();
-      if (term.length > 2 && !this.isPodcastQuery(term)) {
-        const clean = this.cleanArtistName(term);
-        if (clean) {
-          scores[clean] = (scores[clean] || 0) + 1;
-        }
-      }
-    }
-
-    // 5. Apply negative feedback from disliked tracks & blocked artists
+    // 3. Apply negative feedback from disliked tracks & blocked artists
     for (const artistKey of Object.keys(scores)) {
       const lower = artistKey.toLowerCase();
       if (blockedArtists.has(lower)) {

@@ -113,13 +113,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
       ...pl,
       tracks: pl.tracks.filter(isMusicTrack),
     }));
-    const recentMusic = playbackHistoryService.getRecentTracks(20).filter(isMusicTrack).slice(0, 8);
-
     setCollections(recommendationService.getPersonalizedCollections(musicLiked, musicPlaylists));
 
     Promise.allSettled([
-      recommendationService.getNewReleasesForYou(musicLiked, musicPlaylists, recentMusic),
-      recommendationService.getDiscoveryForYouWindows(musicLiked, musicPlaylists, recentMusic),
+      recommendationService.getNewReleasesForYou(musicLiked, musicPlaylists),
+      recommendationService.getDiscoveryForYouWindows(musicLiked, musicPlaylists),
       recommendationService.getPersonalizedChannels(musicLiked, musicPlaylists),
     ])
       .then(([newsRes, discRes, chanRes]) => {
