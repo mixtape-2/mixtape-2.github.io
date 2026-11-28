@@ -796,43 +796,125 @@ class RecommendationService {
 
   /**
    * Fetch new releases, latest singles and modern updates for groups that match user tastes
-   * Section: "Novedades para ti"
+   * Section: "Novedades acordes a tus gustos"
+   * Ensures high artist variety by querying multiple distinct artists (user tastes + related artists)
+   * and interleaving results with a strict per-artist cap.
    */
   async getNewReleasesForYou(
     likedTracks: Track[],
     playlists: Playlist[],
     recentTracks: Track[] = []
   ): Promise<Track[]> {
+    const TARGET_COUNT = 12;
+    const MAX_QUERIES = 8;
     const searchHistory = this.getSearchHistory();
     const tastes = this.analyzeTastes(likedTracks, playlists, searchHistory, recentTracks);
+    const { blockedArtists } = this.getDislikedProfile();
 
-    const queries: string[] = [];
-    if (tastes.length > 0) {
-      const topArtists = tastes.slice(0, 3);
-      for (const item of topArtists) {
-        queries.push(`${item.artist} new single official`);
-        queries.push(`${item.artist} latest release`);
+    const normalizeArtistKey = (raw: string): string =>
+      this.cleanArtistName(raw || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+
+    const shuffle = <T,>(arr: T[]): T[] => {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
       }
-    } else {
-      queries.push('80s rock remastered 2026 new release');
-      queries.push('classic rock latest official release');
+      return copy;
+    };
+
+    const seedArtists: string[] = [];
+    const seenSeedKeys = new Set<string>();
+
+    const tryAddSeed = (artist: string) => {
+      const key = normalizeArtistKey(artist);
+      if (!key || key.length < 2) return;
+      if (blockedArtists.has(this.cleanArtistName(artist).toLowerCase()) || blockedArtists.has(key)) return;
+      if (seenSeedKeys.has(key)) return;
+      seenSeedKeys.add(key);
+      seedArtists.push(artist);
+    };
+
+    if (tastes.length > 0) {
+      // 1. Pick top 3 user artists + up to 2 more rotated from mid-tier tastes
+      for (const item of tastes.slice(0, 3)) {
+        tryAddSeed(item.artist);
+      }
+      for (const item of shuffle(tastes.slice(3, 14)).slice(0, 2)) {
+        tryAddSeed(item.artist);
+      }
+
+      // 2. Enrich with musically related artists so even small libraries get broad variety
+      const relatedCandidates: string[] = [];
+      for (const item of tastes.slice(0, 8)) {
+        const lower = item.artist.toLowerCase();
+        const exact = RELATED_ARTISTS_MAP[lower];
+        if (exact) {
+          relatedCandidates.push(...exact);
+          continue;
+        }
+        const partialKey = Object.keys(RELATED_ARTISTS_MAP).find(
+          (k) => lower.includes(k) || k.includes(lower)
+        );
+        if (partialKey) {
+          relatedCandidates.push(...RELATED_ARTISTS_MAP[partialKey]);
+        }
+      }
+      for (const rel of shuffle(relatedCandidates)) {
+        if (seedArtists.length >= MAX_QUERIES) break;
+        tryAddSeed(rel);
+      }
+
+      // 3. If still room, add more distinct artists from user tastes
+      for (const item of shuffle(tastes.slice(3))) {
+        if (seedArtists.length >= MAX_QUERIES) break;
+        tryAddSeed(item.artist);
+      }
     }
 
-    const newTracks: Track[] = [];
-    const seenIds = new Set<string>();
+    const queries: string[] = seedArtists
+      .slice(0, MAX_QUERIES)
+      .map((artist) => `${artist} new single official release`);
+
+    // 4. Fallback / cold-start diverse genre queries if fewer than 6 distinct artist seeds
+    const fallbackQueries = shuffle([
+      'classic rock new single official release 2025 2026',
+      'rock en español nuevo single oficial 2025 2026',
+      'hard rock new release official 2025 2026',
+      'indie rock new single official 2025 2026',
+      'blues rock new release official 2025 2026',
+      'alternative rock latest official single 2025 2026',
+    ]);
+    for (const fq of fallbackQueries) {
+      if (queries.length >= Math.min(MAX_QUERIES, 6)) break;
+      queries.push(fq);
+    }
+
+    const likedIds = new Set(likedTracks.map((t) => t.id));
+    const buckets: Track[][] = [];
 
     try {
       const results = await Promise.allSettled(
-        queries.slice(0, 3).map((q) => streamResolver.search(q, 'youtube', 1))
+        queries.map((q) => streamResolver.search(q, 'youtube', 1))
       );
 
       for (const res of results) {
         if (res.status === 'fulfilled' && Array.isArray(res.value)) {
-          for (const track of res.value) {
-            if (!seenIds.has(track.id)) {
-              seenIds.add(track.id);
-              newTracks.push(track);
-            }
+          const valid = res.value.filter(
+            (t) =>
+              t &&
+              !this.isPodcastTrack(t) &&
+              !this.isTrackDislikedOrBlocked(t)
+          );
+          if (valid.length > 0) {
+            // Prefer tracks not already in favorites, keeping others as fallback within bucket
+            const fresh = valid.filter((t) => !likedIds.has(t.id));
+            buckets.push(fresh.length > 0 ? fresh : valid);
           }
         }
       }
@@ -840,13 +922,50 @@ class RecommendationService {
       console.warn('Failed to fetch new releases for user:', e);
     }
 
-    // Filter out tracks already in likedTracks or marked as disliked/blocked
-    const likedIds = new Set(likedTracks.map((t) => t.id));
-    const filtered = newTracks.filter(
-      (t) => !likedIds.has(t.id) && !this.isTrackDislikedOrBlocked(t)
-    );
+    // Interleave round-robin across buckets with strict per-artist cap for maximum variety
+    const picked: Track[] = [];
+    const seenIds = new Set<string>();
+    const seenTitles = new Set<string>();
+    const artistCounts = new Map<string, number>();
 
-    return (filtered.length > 0 ? filtered : newTracks.filter((t) => !this.isTrackDislikedOrBlocked(t))).slice(0, 9);
+    const pickWithArtistCap = (maxPerArtist: number, maxPerBucket: number) => {
+      const bucketUsed = new Array(buckets.length).fill(0);
+      let progressed = true;
+
+      while (picked.length < TARGET_COUNT && progressed) {
+        progressed = false;
+        for (let b = 0; b < buckets.length && picked.length < TARGET_COUNT; b++) {
+          if (bucketUsed[b] >= maxPerBucket) continue;
+          const bucket = buckets[b];
+          for (const track of bucket) {
+            if (seenIds.has(track.id)) continue;
+            const titleKey = (track.title || '').toLowerCase().trim();
+            if (titleKey && seenTitles.has(titleKey)) continue;
+
+            const artistKey = normalizeArtistKey(track.artist) || `bucket_${b}`;
+            const currentCount = artistCounts.get(artistKey) || 0;
+            if (currentCount >= maxPerArtist) continue;
+
+            seenIds.add(track.id);
+            if (titleKey) seenTitles.add(titleKey);
+            artistCounts.set(artistKey, currentCount + 1);
+            bucketUsed[b] += 1;
+            picked.push(track);
+            progressed = true;
+            break;
+          }
+        }
+      }
+    };
+
+    // Pass 1: strictly 1 track per artist (and 1 per query bucket)
+    pickWithArtistCap(1, 1);
+    // Pass 2: if still under TARGET_COUNT, allow a 2nd track from different buckets/artists
+    if (picked.length < TARGET_COUNT) {
+      pickWithArtistCap(2, 2);
+    }
+
+    return picked.slice(0, TARGET_COUNT);
   }
 
   /**
