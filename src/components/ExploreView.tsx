@@ -9,6 +9,7 @@ import {
   Plus,
   Heart,
   Clock,
+  Check,
 } from 'lucide-react';
 import type { Track, YouTubeRelease, PodcastShow } from '../types/music';
 import { streamResolver } from '../services/streamResolver';
@@ -33,7 +34,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   onAddTrackToPlaylist,
   onAddMultipleToPlaylist,
 }) => {
-  const { addMultipleToLiked } = useLibrary();
+  const { addMultipleToLiked, createPlaylist } = useLibrary();
 
   const [query, setQuery] = useState(initialQuery);
   const [filter, setFilter] = useState<SearchFilter>('all');
@@ -53,9 +54,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [selectedRelease, setSelectedRelease] = useState<YouTubeRelease | null>(null);
   const [selectedPodcast, setSelectedPodcast] = useState<PodcastShow | null>(null);
 
-  // Multi-select batch mode
+  // Multi-select batch mode & quick-save states
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [allTracksFavoritedNotice, setAllTracksFavoritedNotice] = useState(false);
+  const [savingAlbumIds, setSavingAlbumIds] = useState<Set<string>>(new Set());
+  const [savedAlbumIds, setSavedAlbumIds] = useState<Set<string>>(new Set());
 
   const runSearch = useCallback(
     async (term: string, activeFilter: SearchFilter = filter) => {
@@ -157,6 +161,56 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     });
   };
 
+  const handleToggleSelectAll = () => {
+    if (selectedIds.size === tracks.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(tracks.map((t) => t.id)));
+    }
+  };
+
+  const handleFavoriteAllResults = () => {
+    if (tracks.length === 0) return;
+    addMultipleToLiked(tracks);
+    setAllTracksFavoritedNotice(true);
+    setTimeout(() => setAllTracksFavoritedNotice(false), 2500);
+  };
+
+  const handleQuickSaveAlbum = async (e: React.MouseEvent, rel: YouTubeRelease) => {
+    e.stopPropagation();
+    if (savingAlbumIds.has(rel.id) || savedAlbumIds.has(rel.id)) return;
+    setSavingAlbumIds((prev) => new Set(prev).add(rel.id));
+    try {
+      const details =
+        rel.tracks && rel.tracks.length > 0
+          ? rel
+          : await youtubeReleaseService.getReleaseDetails(rel.id, rel);
+      const albumTracks = (details?.tracks || []).map((t) => ({
+        ...t,
+        thumbnail: rel.thumbnail || t.thumbnail,
+        album: rel.title || t.album,
+      }));
+      if (albumTracks.length > 0) {
+        createPlaylist(
+          rel.title,
+          `Álbum de ${rel.artist}${rel.year ? ` (${rel.year})` : ''}`,
+          rel.thumbnail,
+          'vinyl',
+          rel.artist,
+          rel.year,
+          albumTracks
+        );
+        setSavedAlbumIds((prev) => new Set(prev).add(rel.id));
+      }
+    } finally {
+      setSavingAlbumIds((prev) => {
+        const next = new Set(prev);
+        next.delete(rel.id);
+        return next;
+      });
+    }
+  };
+
   const selectedTracks = tracks.filter((t) => selectedIds.has(t.id));
 
   const filterPills: { id: SearchFilter; label: string }[] = [
@@ -244,35 +298,46 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       </form>
 
       {/* Batch Action Bar */}
-      {selectMode && selectedTracks.length > 0 && (
+      {selectMode && (
         <div className="sticky top-2 z-20 p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--theme-accent)] shadow-xl flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-bold text-[var(--text-primary)]">
-            {selectedTracks.length} seleccionadas
-          </span>
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs font-bold text-[var(--text-primary)]">
+              {selectedTracks.length} de {tracks.length} seleccionadas
+            </span>
+            <button
+              type="button"
+              onClick={handleToggleSelectAll}
+              className="text-xs font-semibold text-[var(--theme-accent)] hover:underline cursor-pointer"
+            >
+              {selectedIds.size === tracks.length ? 'Desmarcar todas' : 'Seleccionar todas'}
+            </button>
+          </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
+              disabled={selectedTracks.length === 0}
               onClick={() => {
                 addMultipleToLiked(selectedTracks);
                 setSelectMode(false);
                 setSelectedIds(new Set());
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs font-bold cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs font-bold disabled:opacity-40 cursor-pointer"
             >
               <Heart className="w-3.5 h-3.5" />
               A Favoritos
             </button>
             <button
               type="button"
+              disabled={selectedTracks.length === 0}
               onClick={() => {
                 onAddMultipleToPlaylist(selectedTracks);
                 setSelectMode(false);
                 setSelectedIds(new Set());
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--theme-accent)] text-black text-xs font-bold cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--theme-accent)] text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              Añadir a Lista
+              Guardar en Lista
             </button>
           </div>
         </div>
@@ -335,28 +400,56 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 )}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 lg:gap-5">
-                {(filter === 'albums' ? albums : albums.slice(0, 12)).map((rel) => (
-                  <div
-                    key={rel.id}
-                    onClick={() => setSelectedRelease(rel)}
-                    className="group p-3 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] transition cursor-pointer"
-                  >
-                    <div className="aspect-square rounded-xl overflow-hidden bg-black/30 mb-3">
-                      <img
-                        src={rel.thumbnail}
-                        alt={rel.title}
-                        loading="lazy"
-                        className="w-full h-full object-cover"
-                      />
+                {(filter === 'albums' ? albums : albums.slice(0, 12)).map((rel) => {
+                  const isSaving = savingAlbumIds.has(rel.id);
+                  const isSaved = savedAlbumIds.has(rel.id);
+                  return (
+                    <div
+                      key={rel.id}
+                      onClick={() => setSelectedRelease(rel)}
+                      className="group p-3 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] transition cursor-pointer"
+                    >
+                      <div className="relative aspect-square rounded-xl overflow-hidden bg-black/30 mb-3">
+                        <img
+                          src={rel.thumbnail}
+                          alt={rel.title}
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={(e) => handleQuickSaveAlbum(e, rel)}
+                          className={`absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center shadow-md transition cursor-pointer ${
+                            isSaved
+                              ? 'bg-emerald-500 text-white opacity-100'
+                              : 'bg-black/70 hover:bg-[var(--theme-accent)] text-white sm:opacity-0 sm:group-hover:opacity-100'
+                          }`}
+                          title={
+                            isSaved
+                              ? 'Guardado en Biblioteca'
+                              : 'Guardar álbum directamente en Biblioteca'
+                          }
+                          aria-label={isSaved ? 'Guardado en Biblioteca' : 'Guardar álbum'}
+                        >
+                          {isSaving ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : isSaved ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : (
+                            <Plus className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                      <p className="text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                        {rel.title}
+                      </p>
+                      <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
+                        {rel.artist} {rel.year ? `· ${rel.year}` : ''}
+                      </p>
                     </div>
-                    <p className="text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
-                      {rel.title}
-                    </p>
-                    <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
-                      {rel.artist} {rel.year ? `· ${rel.year}` : ''}
-                    </p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {filter === 'albums' && hasMoreAlbums && (
@@ -413,9 +506,44 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           {tracks.length > 0 &&
             (filter === 'all' || filter === 'tracks' || filter === 'audius') && (
               <section>
-                <h2 className="text-base font-bold text-[var(--text-primary)] mb-3">
-                  Canciones ({tracks.length})
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <h2 className="text-base font-bold text-[var(--text-primary)]">
+                    Canciones ({tracks.length})
+                  </h2>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleFavoriteAllResults}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        allTracksFavoritedNotice
+                          ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                          : 'bg-[var(--bg-surface)] hover:bg-[var(--theme-badge-bg)] text-[var(--text-primary)] hover:text-[var(--theme-accent)] border-[var(--border-strong)] hover:border-[var(--theme-badge-border)]'
+                      }`}
+                      title="Añadir todos los resultados actuales a Favoritos"
+                    >
+                      {allTracksFavoritedNotice ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          En Favoritos
+                        </>
+                      ) : (
+                        <>
+                          <Heart className="w-3.5 h-3.5 text-[var(--theme-accent)]" />
+                          Todo a Favoritos
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAddMultipleToPlaylist(tracks)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--theme-accent)] text-white text-xs font-bold hover:brightness-110 transition cursor-pointer"
+                      title="Guardar todos los resultados actuales en una lista"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Guardar en lista
+                    </button>
+                  </div>
+                </div>
                 <div className="space-y-1">
                   {tracks.map((track, idx) => (
                     <TrackRow

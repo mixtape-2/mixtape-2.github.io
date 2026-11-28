@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Play, Disc3, Plus, Loader2, Check, Shuffle } from 'lucide-react';
+import { X, Play, Disc3, Plus, Loader2, Check, Shuffle, Heart } from 'lucide-react';
 import type { YouTubeRelease, Track } from '../types/music';
 import { youtubeReleaseService } from '../services/youtubeReleaseService';
 import { usePlayer } from '../context/PlayerContext';
@@ -18,15 +18,17 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
   onAddTrackToPlaylist,
 }) => {
   const { playTrack } = usePlayer();
-  const { createPlaylist } = useLibrary();
+  const { createPlaylist, addMultipleToLiked } = useLibrary();
 
   const [tracks, setTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [favoritedAll, setFavoritedAll] = useState(false);
 
   useEffect(() => {
     if (!release) return;
     setSaved(false);
+    setFavoritedAll(false);
     const applyAlbumCover = (list: Track[]) =>
       list.map((t) => ({
         ...t,
@@ -152,6 +154,27 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
                   <>
                     <Plus className="w-3.5 h-3.5" />
                     Guardar Álbum
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={loading || tracks.length === 0 || favoritedAll}
+                onClick={() => {
+                  addMultipleToLiked(tracks);
+                  setFavoritedAll(true);
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--text-primary)] font-semibold text-xs hover:bg-[var(--bg-surface-hover)] disabled:opacity-60 transition cursor-pointer"
+              >
+                {favoritedAll ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    En Favoritos
+                  </>
+                ) : (
+                  <>
+                    <Heart className="w-3.5 h-3.5 text-[var(--theme-accent)]" />
+                    A Favoritos
                   </>
                 )}
               </button>
