@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Plus,
   Play,
@@ -100,12 +100,39 @@ function groupAlphabetically<T>(
 }
 
 const AlphaLetterBar: React.FC<{ letters: string[]; prefix: string }> = ({ letters, prefix }) => {
+  const { currentTrack } = usePlayer();
+  const [viewportHeight, setViewportHeight] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 800
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setViewportHeight(window.innerHeight);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
+
   if (letters.length <= 1) return null;
 
   const scrollToLetter = (letter: string) => {
     const el = document.getElementById(`${prefix}-${letter}`);
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+  // Compute exact available vertical space on mobile between top header and bottom nav (+ mini-player)
+  const topOffset = 64;
+  const bottomOffset = currentTrack ? 138 : 74;
+  const availableHeight = Math.max(180, viewportHeight - topOffset - bottomOffset);
+  const verticalPadding = 12; // py-1.5 total
+  const usableHeight = Math.max(160, availableHeight - verticalPadding);
+  const perLetterPx = Math.floor(usableHeight / letters.length);
+  const itemHeight = Math.min(26, Math.max(13, perLetterPx));
+  const needsScroll = letters.length * itemHeight > usableHeight;
+  const fontSize = itemHeight >= 22 ? 12 : itemHeight >= 18 ? 11 : itemHeight >= 15 ? 10 : 9;
 
   return (
     <>
@@ -125,22 +152,30 @@ const AlphaLetterBar: React.FC<{ letters: string[]; prefix: string }> = ({ lette
         </div>
       </div>
 
-      {/* MOBILE: Fixed vertical index bar on the right edge */}
-      <nav
-        aria-label="Índice alfabético"
-        className="md:hidden fixed right-1 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-0.5 py-1.5 px-1 rounded-full bg-[var(--bg-elevated)]/90 backdrop-blur-md border border-[var(--border-strong)] shadow-xl max-h-[60dvh] overflow-y-auto no-scrollbar"
+      {/* MOBILE: Fixed vertical index bar on the right edge, dynamically sized to fit screen without scrolling */}
+      <div
+        className="md:hidden fixed right-1 z-30 flex items-center pointer-events-none"
+        style={{ top: `${topOffset}px`, bottom: `${bottomOffset}px` }}
       >
-        {letters.map((letter) => (
-          <button
-            key={letter}
-            type="button"
-            onClick={() => scrollToLetter(letter)}
-            className="w-6 h-5 flex items-center justify-center rounded-full text-[11px] font-mono-tech font-bold text-[var(--text-secondary)] active:bg-[var(--theme-badge-bg)] active:text-[var(--theme-accent)] transition shrink-0 cursor-pointer"
-          >
-            {letter}
-          </button>
-        ))}
-      </nav>
+        <nav
+          aria-label="Índice alfabético"
+          className={`pointer-events-auto flex flex-col items-center py-1.5 px-1 rounded-full bg-[var(--bg-elevated)]/90 backdrop-blur-md border border-[var(--border-strong)] shadow-xl ${
+            needsScroll ? 'max-h-full overflow-y-auto no-scrollbar' : 'overflow-hidden'
+          }`}
+        >
+          {letters.map((letter) => (
+            <button
+              key={letter}
+              type="button"
+              onClick={() => scrollToLetter(letter)}
+              style={{ height: `${itemHeight}px`, fontSize: `${fontSize}px`, lineHeight: 1 }}
+              className="w-6 flex items-center justify-center rounded-full font-mono-tech font-bold text-[var(--text-secondary)] active:bg-[var(--theme-badge-bg)] active:text-[var(--theme-accent)] transition shrink-0 cursor-pointer"
+            >
+              {letter}
+            </button>
+          ))}
+        </nav>
+      </div>
     </>
   );
 };
