@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Plus,
   Play,
@@ -104,6 +104,9 @@ const AlphaLetterBar: React.FC<{ letters: string[]; prefix: string }> = ({ lette
   const [viewportHeight, setViewportHeight] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerHeight : 800
   );
+  const [scrubLetter, setScrubLetter] = useState<string | null>(null);
+  const mobileNavRef = useRef<HTMLElement | null>(null);
+  const lastScrubbedRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -118,9 +121,26 @@ const AlphaLetterBar: React.FC<{ letters: string[]; prefix: string }> = ({ lette
 
   if (letters.length <= 1) return null;
 
-  const scrollToLetter = (letter: string) => {
+  const scrollToLetter = (letter: string, instant = false) => {
     const el = document.getElementById(`${prefix}-${letter}`);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el?.scrollIntoView({ behavior: instant ? 'auto' : 'smooth', block: 'start' });
+  };
+
+  const handleMobileScrubAtY = (clientY: number) => {
+    const nav = mobileNavRef.current;
+    if (!nav || letters.length === 0) return;
+    const rect = nav.getBoundingClientRect();
+    const padY = 6; // matches py-1.5
+    const innerTop = rect.top + padY;
+    const innerHeight = Math.max(1, rect.height - padY * 2);
+    const ratio = Math.min(0.9999, Math.max(0, (clientY - innerTop) / innerHeight));
+    const idx = Math.min(letters.length - 1, Math.max(0, Math.floor(ratio * letters.length)));
+    const letter = letters[idx];
+    if (letter && letter !== lastScrubbedRef.current) {
+      lastScrubbedRef.current = letter;
+      setScrubLetter(letter);
+      scrollToLetter(letter, true);
+    }
   };
 
   // Compute exact available vertical space on mobile between top header and bottom nav (+ mini-player)
@@ -152,28 +172,61 @@ const AlphaLetterBar: React.FC<{ letters: string[]; prefix: string }> = ({ lette
         </div>
       </div>
 
-      {/* MOBILE: Fixed vertical index bar on the right edge, dynamically sized to fit screen without scrolling */}
+      {/* MOBILE: Fixed vertical index bar on the right edge with real-time touch-and-drag scrubbing */}
       <div
         className="md:hidden fixed right-1 z-30 flex items-center pointer-events-none"
         style={{ top: `${topOffset}px`, bottom: `${bottomOffset}px` }}
       >
+        {scrubLetter && (
+          <div className="mr-2.5 w-11 h-11 rounded-2xl bg-[var(--bg-elevated)]/95 border border-[var(--theme-badge-border)] text-[var(--theme-accent)] shadow-2xl flex items-center justify-center font-mono-tech text-lg font-extrabold">
+            {scrubLetter}
+          </div>
+        )}
         <nav
+          ref={mobileNavRef}
           aria-label="Índice alfabético"
-          className={`pointer-events-auto flex flex-col items-center py-1.5 px-1 rounded-full bg-[var(--bg-elevated)]/90 backdrop-blur-md border border-[var(--border-strong)] shadow-xl ${
+          onTouchStart={(e) => {
+            if (e.touches.length > 0) {
+              lastScrubbedRef.current = null;
+              handleMobileScrubAtY(e.touches[0].clientY);
+            }
+          }}
+          onTouchMove={(e) => {
+            if (e.touches.length > 0) {
+              e.preventDefault();
+              handleMobileScrubAtY(e.touches[0].clientY);
+            }
+          }}
+          onTouchEnd={() => {
+            setScrubLetter(null);
+            lastScrubbedRef.current = null;
+          }}
+          onTouchCancel={() => {
+            setScrubLetter(null);
+            lastScrubbedRef.current = null;
+          }}
+          className={`pointer-events-auto select-none touch-none flex flex-col items-center py-1.5 px-1 rounded-full bg-[var(--bg-elevated)]/90 backdrop-blur-md border border-[var(--border-strong)] shadow-xl ${
             needsScroll ? 'max-h-full overflow-y-auto no-scrollbar' : 'overflow-hidden'
           }`}
         >
-          {letters.map((letter) => (
-            <button
-              key={letter}
-              type="button"
-              onClick={() => scrollToLetter(letter)}
-              style={{ height: `${itemHeight}px`, fontSize: `${fontSize}px`, lineHeight: 1 }}
-              className="w-6 flex items-center justify-center rounded-full font-mono-tech font-bold text-[var(--text-secondary)] active:bg-[var(--theme-badge-bg)] active:text-[var(--theme-accent)] transition shrink-0 cursor-pointer"
-            >
-              {letter}
-            </button>
-          ))}
+          {letters.map((letter) => {
+            const isActive = scrubLetter === letter;
+            return (
+              <button
+                key={letter}
+                type="button"
+                onClick={() => scrollToLetter(letter, true)}
+                style={{ height: `${itemHeight}px`, fontSize: `${fontSize}px`, lineHeight: 1 }}
+                className={`w-6 flex items-center justify-center rounded-full font-mono-tech font-bold transition shrink-0 cursor-pointer ${
+                  isActive
+                    ? 'bg-[var(--theme-accent)] text-white scale-110'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                {letter}
+              </button>
+            );
+          })}
         </nav>
       </div>
     </>
