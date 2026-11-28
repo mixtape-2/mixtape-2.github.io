@@ -102,20 +102,22 @@ function groupAlphabetically<T>(
 const AlphaLetterBar: React.FC<{ letters: string[]; prefix: string }> = ({ letters, prefix }) => {
   if (letters.length <= 1) return null;
   return (
-    <div className="flex flex-wrap items-center gap-1 pb-1">
-      {letters.map((letter) => (
-        <button
-          key={letter}
-          type="button"
-          onClick={() => {
-            const el = document.getElementById(`${prefix}-${letter}`);
-            el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }}
-          className="min-w-[28px] h-7 px-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--theme-badge-bg)] border border-[var(--border-subtle)] hover:border-[var(--theme-badge-border)] text-xs font-mono-tech font-bold text-[var(--text-secondary)] hover:text-[var(--theme-accent)] transition cursor-pointer"
-        >
-          {letter}
-        </button>
-      ))}
+    <div className="sticky top-[57px] md:top-[61px] z-10 -mx-4 sm:-mx-6 lg:-mx-10 xl:-mx-12 px-4 sm:px-6 lg:px-10 xl:px-12 py-2 bg-[var(--bg-canvas)]/92 backdrop-blur-xl border-b border-[var(--border-subtle)]">
+      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap">
+        {letters.map((letter) => (
+          <button
+            key={letter}
+            type="button"
+            onClick={() => {
+              const el = document.getElementById(`${prefix}-${letter}`);
+              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className="min-w-[28px] h-7 px-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--theme-badge-bg)] border border-[var(--border-subtle)] hover:border-[var(--theme-badge-border)] text-xs font-mono-tech font-bold text-[var(--text-secondary)] hover:text-[var(--theme-accent)] transition shrink-0 cursor-pointer"
+          >
+            {letter}
+          </button>
+        ))}
+      </div>
     </div>
   );
 };
@@ -125,7 +127,7 @@ const AlphaSectionHeader: React.FC<{ id: string; letter: string; count: number }
   letter,
   count,
 }) => (
-  <div id={id} className="flex items-center gap-3 scroll-mt-4">
+  <div id={id} className="flex items-center gap-3 scroll-mt-32 md:scroll-mt-36">
     <span className="inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-lg bg-[var(--theme-badge-bg)] border border-[var(--theme-badge-border)] text-xs font-mono-tech font-extrabold text-[var(--theme-accent)] shrink-0">
       {letter}
     </span>
