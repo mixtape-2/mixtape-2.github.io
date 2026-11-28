@@ -530,7 +530,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       return bpm > 122;
     });
 
-    const savedProgress = activePlaylist ? tapeProgressService.getProgress(activePlaylist.id) : null;
+    const savedProgress = showingFavoritesDetail
+      ? tapeProgressService.getProgress('favorites')
+      : activePlaylist
+      ? tapeProgressService.getProgress(activePlaylist.id)
+      : null;
 
     const backLabel =
       section === 'albums'
@@ -591,7 +595,19 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 disabled={rawTracks.length === 0}
                 onClick={() => {
                   if (showingFavoritesDetail) {
-                    playTrack(rawTracks[0], rawTracks);
+                    if (savedProgress && savedProgress.trackIndex < rawTracks.length) {
+                      playTrack(
+                        rawTracks[savedProgress.trackIndex],
+                        rawTracks,
+                        false,
+                        undefined,
+                        'favorites',
+                        null,
+                        savedProgress.currentTime
+                      );
+                    } else {
+                      playTrack(rawTracks[0], rawTracks, false, undefined, 'favorites');
+                    }
                   } else {
                     handlePlayPlaylistSmart(activePlaylist!);
                   }
@@ -1115,39 +1131,51 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   count={group.items.length}
                 />
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 lg:gap-5">
-                  {group.items.map(({ item: alb }) => (
-                    <div
-                      key={alb.id}
-                      onClick={() => {
-                        setSelectedPlaylistId(alb.id);
-                        if (alb.tracks.length > 0) {
-                          playTape(alb, 0);
-                        }
-                      }}
-                      className="group p-3 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] transition cursor-pointer"
-                    >
-                      <div className="relative aspect-square rounded-xl overflow-hidden bg-black/30 mb-2.5">
-                        {alb.coverUrl || alb.tracks[0]?.thumbnail ? (
-                          <img
-                            src={alb.coverUrl || alb.tracks[0]?.thumbnail}
-                            alt={alb.name}
-                            loading="lazy"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-[var(--text-muted)]">
-                            <Disc3 className="w-10 h-10" />
-                          </div>
-                        )}
+                  {group.items.map(({ item: alb }) => {
+                    const albProg = tapeProgressService.getProgress(alb.id);
+                    return (
+                      <div
+                        key={alb.id}
+                        onClick={() => {
+                          setSelectedPlaylistId(alb.id);
+                          if (alb.tracks.length > 0) {
+                            if (albProg && albProg.trackIndex < alb.tracks.length) {
+                              playTape(alb, albProg.trackIndex, albProg.currentTime);
+                            } else {
+                              playTape(alb, 0);
+                            }
+                          }
+                        }}
+                        className="group p-3 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] transition cursor-pointer"
+                      >
+                        <div className="relative aspect-square rounded-xl overflow-hidden bg-black/30 mb-2.5">
+                          {alb.coverUrl || alb.tracks[0]?.thumbnail ? (
+                            <img
+                              src={alb.coverUrl || alb.tracks[0]?.thumbnail}
+                              alt={alb.name}
+                              loading="lazy"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-[var(--text-muted)]">
+                              <Disc3 className="w-10 h-10" />
+                            </div>
+                          )}
+                          {albProg && (
+                            <span className="absolute left-2 bottom-2 px-2 py-0.5 rounded-full bg-black/80 text-[10px] font-mono-tech font-bold text-[var(--theme-accent)] border border-white/10">
+                              ↻ #{albProg.trackIndex + 1} · {formatDuration(albProg.currentTime)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm font-bold text-[var(--text-primary)] truncate">
+                          {alb.name}
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+                          {alb.artist || alb.tracks[0]?.artist || 'Álbum'}
+                        </p>
                       </div>
-                      <p className="text-sm font-bold text-[var(--text-primary)] truncate">
-                        {alb.name}
-                      </p>
-                      <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                        {alb.artist || alb.tracks[0]?.artist || 'Álbum'}
-                      </p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ))}
@@ -1480,7 +1508,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   if (item.playlist) {
                     setSelectedPlaylistId(item.playlist.id);
                     if (item.kind === 'album' && item.playlist.tracks.length > 0) {
-                      playTape(item.playlist, 0);
+                      const saved = tapeProgressService.getProgress(item.playlist.id);
+                      if (saved && saved.trackIndex < item.playlist.tracks.length) {
+                        playTape(item.playlist, saved.trackIndex, saved.currentTime);
+                      } else {
+                        playTape(item.playlist, 0);
+                      }
                     }
                   } else if (item.podcast) {
                     setSelectedPodcast(item.podcast);

@@ -126,6 +126,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   durationRef.current = duration;
   const playbackMediaTypeRef = useRef<'tape' | 'vinyl' | null>(null);
   playbackMediaTypeRef.current = playbackMediaType;
+  const playbackContextRef = useRef<string | null>(null);
+  playbackContextRef.current = playbackContext;
   const lastSaveTimeRef = useRef<number>(0);
   const scrubDirectionRef = useRef<ScrubDirection>(null);
   scrubDirectionRef.current = scrubDirection;
@@ -155,12 +157,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const saveCurrentTapeProgress = () => {
     const tapeId = activeTapeIdRef.current;
-    const media = playbackMediaTypeRef.current;
+    const ctx = playbackContextRef.current;
     const track = currentTrackRef.current;
     const curTime = currentTimeRef.current;
     const dur = durationRef.current;
     const qIdx = queueIndexRef.current;
     const tapeName = activeTapeNameRef.current;
+
+    if (track && curTime >= 4) {
+      // Universal per-track resume for ALL items (songs, concerts, albums, podcasts, audiobooks)
+      tapeProgressService.saveTrackProgress(track.id, curTime, dur, track.title, track.artist);
+    }
 
     if (track && track.source === 'podcast' && curTime >= 5) {
       podcastService.saveEpisodeProgress(track.id, curTime, dur);
@@ -170,10 +177,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       audiobookService.saveProgress(track.id, curTime, dur, track.audiobookId || track.id, track.title);
     }
 
-    if (tapeId && media === 'tape' && track) {
+    // Save collection progress for BOTH playlists (tape) AND saved albums (vinyl)
+    if (tapeId && track) {
       tapeProgressService.saveProgress({
         playlistId: tapeId,
-        playlistName: tapeName || 'Cinta',
+        playlistName: tapeName || 'Lista',
+        trackId: track.id,
+        trackIndex: qIdx >= 0 ? qIdx : 0,
+        trackTitle: track.title,
+        trackArtist: track.artist,
+        currentTime: Math.floor(curTime),
+        duration: Math.floor(dur),
+        updatedAt: Date.now(),
+      });
+    } else if (ctx === 'favorites' && track) {
+      tapeProgressService.saveProgress({
+        playlistId: 'favorites',
+        playlistName: 'Favoritos',
         trackId: track.id,
         trackIndex: qIdx >= 0 ? qIdx : 0,
         trackTitle: track.title,
@@ -213,6 +233,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
 
     audioEngine.onTrackEnd(() => {
+      if (currentTrackRef.current) {
+        tapeProgressService.clearTrackProgress(currentTrackRef.current.id);
+      }
       handleNextTrack(false);
     });
 
@@ -476,20 +499,26 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }
 
-    // Auto-resume podcast episodes or audiobooks from saved timestamp if no explicit startTime was provided
+    // Auto-resume ANY item (podcast, audiobook, song, concert, album track) from saved timestamp
+    // when no explicit startTime was passed (pass startTime=0 to explicitly restart from 0:00)
     let effectiveStartTime = startTime;
-    if (track.source === 'podcast' && (effectiveStartTime === undefined || effectiveStartTime <= 0)) {
-      const savedEp = podcastService.getEpisodeProgress(track.id);
-      if (savedEp && savedEp.currentTime > 5) {
-        effectiveStartTime = savedEp.currentTime;
+    if (effectiveStartTime === undefined && !isCrossfade) {
+      if (track.source === 'podcast') {
+        const savedEp = podcastService.getEpisodeProgress(track.id);
+        if (savedEp && savedEp.currentTime > 4) {
+          effectiveStartTime = savedEp.currentTime;
+        }
+      } else if (track.source === 'audiobook' || track.audiobookId) {
+        const savedAb = audiobookService.getProgress(track.id);
+        if (savedAb && savedAb.currentTime > 4) {
+          effectiveStartTime = savedAb.currentTime;
+        }
       }
-    } else if (
-      (track.source === 'audiobook' || track.audiobookId) &&
-      (effectiveStartTime === undefined || effectiveStartTime <= 0)
-    ) {
-      const savedAb = audiobookService.getProgress(track.id);
-      if (savedAb && savedAb.currentTime > 5) {
-        effectiveStartTime = savedAb.currentTime;
+      if (effectiveStartTime === undefined) {
+        const savedTrack = tapeProgressService.getTrackProgress(track.id);
+        if (savedTrack && savedTrack.currentTime >= 4) {
+          effectiveStartTime = savedTrack.currentTime;
+        }
       }
     }
 
@@ -638,17 +667,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     precomputedNextIdxRef.current = null;
 
     if (nextIdx < q.length) {
-      playTrack(q[nextIdx], undefined, isCrossfade);
+      playTrack(q[nextIdx], undefined, isCrossfade, undefined, undefined, undefined, 0);
     } else if (rMode === 'all' || q.length > 1) {
-      if (rMode !== 'all' && activeTapeIdRef.current && playbackMediaTypeRef.current === 'tape') {
+      if (rMode !== 'all' && activeTapeIdRef.current) {
         tapeProgressService.clearProgress(activeTapeIdRef.current);
       }
-      playTrack(q[0], undefined, isCrossfade);
+      playTrack(q[0], undefined, isCrossfade, undefined, undefined, undefined, 0);
     } else {
       if (!isCrossfade) {
         setIsPlaying(false);
       }
-      if (activeTapeIdRef.current && playbackMediaTypeRef.current === 'tape') {
+      if (activeTapeIdRef.current) {
         tapeProgressService.clearProgress(activeTapeIdRef.current);
       }
     }

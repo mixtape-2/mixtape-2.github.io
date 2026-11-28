@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
+import { tapeProgressService } from '../services/tapeProgressService';
 import { useAuth, ACCESS_GATE_ENABLED } from '../context/AuthContext';
 import { useKidsMode } from '../context/KidsModeContext';
 import { APP_VERSION } from '../version';
@@ -208,7 +209,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          playTape(pl, 0);
+                          const saved = tapeProgressService.getProgress(pl.id);
+                          if (saved && saved.trackIndex < pl.tracks.length) {
+                            playTape(pl, saved.trackIndex, saved.currentTime);
+                          } else {
+                            playTape(pl, 0);
+                          }
                         }}
                         className="opacity-0 group-hover:opacity-100 p-1 rounded-md bg-[var(--theme-accent)] text-black transition cursor-pointer"
                         title="Reproducir lista"

@@ -18,10 +18,12 @@ import {
   Music,
   MoreHorizontal,
   X,
+  RotateCcw,
 } from 'lucide-react';
 import type { Track } from '../types/music';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
+import { tapeProgressService } from '../services/tapeProgressService';
 
 export function formatDuration(seconds?: number): string {
   if (!seconds || !isFinite(seconds) || seconds <= 0) return '0:00';
@@ -81,6 +83,16 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   const liked = isLiked(track.id);
   const disliked = isDisliked(track.id);
   const artistDisliked = isArtistDisliked(track.artist);
+  const savedProgress = !isCurrent ? tapeProgressService.getTrackProgress(track.id) : null;
+  const savedPct =
+    savedProgress && savedProgress.duration > 0
+      ? Math.min(100, Math.round((savedProgress.currentTime / savedProgress.duration) * 100))
+      : 0;
+
+  const handleRestartFromZero = () => {
+    tapeProgressService.clearTrackProgress(track.id);
+    playTrack(track, queue, false, undefined, undefined, undefined, 0);
+  };
 
   const handleRowPlay = () => {
     if (selectable && onToggleSelect) {
@@ -175,6 +187,14 @@ export const TrackRow: React.FC<TrackRowProps> = ({
                 <Play className="w-4 h-4 text-white fill-white ml-0.5" />
               )}
             </div>
+            {savedProgress && savedPct > 0 && (
+              <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/60">
+                <div
+                  className="h-full bg-[var(--theme-accent)]"
+                  style={{ width: `${savedPct}%` }}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -207,6 +227,14 @@ export const TrackRow: React.FC<TrackRowProps> = ({
               {track.artist}
               {track.album && track.album !== track.artist ? ` · ${track.album}` : ''}
             </p>
+            {savedProgress && (
+              <span
+                className="inline-flex items-center gap-0.5 text-[10px] font-mono-tech font-bold text-[var(--theme-accent)] shrink-0 tabular-nums"
+                title={`Reanudar desde ${formatDuration(savedProgress.currentTime)}`}
+              >
+                · ↻ {formatDuration(savedProgress.currentTime)}
+              </span>
+            )}
             {track.duration > 0 && (
               <span className="sm:hidden text-xs font-mono-tech font-medium text-[var(--text-secondary)] shrink-0 tabular-nums">
                 · {formatDuration(track.duration)}
@@ -266,6 +294,17 @@ export const TrackRow: React.FC<TrackRowProps> = ({
                 </button>
               )}
             </div>
+          )}
+
+          {savedProgress && (
+            <button
+              type="button"
+              onClick={handleRestartFromZero}
+              className="p-1.5 rounded-lg text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition cursor-pointer"
+              title="Reproducir desde el principio (0:00)"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
           )}
 
           <button
@@ -396,6 +435,20 @@ export const TrackRow: React.FC<TrackRowProps> = ({
 
               {/* Action List */}
               <div className="space-y-1">
+                {savedProgress && (
+                  <button
+                    type="button"
+                    onClick={() => runAndClose(handleRestartFromZero)}
+                    className="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl text-sm font-semibold text-[var(--text-primary)] active:bg-[var(--bg-surface-hover)] transition text-left cursor-pointer"
+                  >
+                    <RotateCcw className="w-5 h-5 text-[var(--theme-accent)]" />
+                    <span>
+                      Empezar desde el principio (guardado en{' '}
+                      {formatDuration(savedProgress.currentTime)})
+                    </span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => runAndClose(() => toggleLike(track))}
