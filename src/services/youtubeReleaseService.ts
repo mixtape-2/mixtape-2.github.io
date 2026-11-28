@@ -34,28 +34,34 @@ class YouTubeReleaseService {
       // Ignored in static/production
     }
 
-    // 2. High-speed parallel extraction across official Channel Releases + Piped Music Albums
+    // 2. High-speed parallel extraction across Official Music Albums + Channel Releases + Album/OST Playlists
     try {
-      const [fromChannel, fromPiped] = await Promise.all([
-        this.fetchChannelReleasesInvidious(term).catch(() => []),
+      const [fromPipedAlbums, fromChannel, fromPipedPlaylists] = await Promise.all([
         this.fetchPipedMusicAlbums(term).catch(() => []),
+        this.fetchChannelReleasesInvidious(term).catch(() => []),
+        this.fetchPipedAlbumPlaylists(term).catch(() => []),
       ]);
 
       const merged: YouTubeRelease[] = [];
       const seenIds = new Set<string>();
-      const seenTitles = new Set<string>();
+      const seenKeys = new Set<string>();
 
-      // Prioritize official artist channel releases (includes both albums and singles)
-      for (const item of [...fromChannel, ...fromPiped]) {
+      // Prioritize official music albums & channel releases, then supplement with soundtrack/album playlists
+      for (const item of [...fromPipedAlbums, ...fromChannel, ...fromPipedPlaylists]) {
         if (!item.id || seenIds.has(item.id)) continue;
         const normTitle = (item.title || '')
           .toLowerCase()
           .replace(/[^\w\s]/gi, '')
           .trim();
-        if (normTitle && seenTitles.has(normTitle)) continue;
+        const normArtist = (item.artist || '')
+          .toLowerCase()
+          .replace(/[^\w\s]/gi, '')
+          .trim();
+        const dedupKey = normTitle ? `${normTitle}::${normArtist}` : '';
+        if (dedupKey && seenKeys.has(dedupKey)) continue;
 
         seenIds.add(item.id);
-        if (normTitle) seenTitles.add(normTitle);
+        if (dedupKey) seenKeys.add(dedupKey);
         merged.push(item);
       }
 
@@ -172,11 +178,79 @@ class YouTubeReleaseService {
     return await Promise.any(
       pipedEndpoints.map(async (url) => {
         const controller = new AbortController();
-        const tid = setTimeout(() => controller.abort(), 5000);
+        const tid = setTimeout(() => controller.abort(), 8500);
         try {
           const res = await fetch(url, { signal: controller.signal });
           clearTimeout(tid);
           return await parsePipedAlbums(res);
+        } catch (e) {
+          clearTimeout(tid);
+          throw e;
+        }
+      })
+    );
+  }
+
+  /**
+   * Complementary Piped playlist search for soundtracks (OST), full albums & editions
+   * that YouTube Music's strict `music_albums` filter sometimes misses or returns empty on some nodes.
+   */
+  private async fetchPipedAlbumPlaylists(term: string): Promise<YouTubeRelease[]> {
+    const query = /\b(album|álbum|ost|soundtrack|bso|discograf)/i.test(term)
+      ? term
+      : `${term} album`;
+    const endpoints = [
+      `https://api.piped.private.coffee/search?q=${encodeURIComponent(query)}&filter=playlists`,
+      `https://pipedapi.ducks.party/search?q=${encodeURIComponent(query)}&filter=playlists`,
+    ];
+
+    const parsePlaylists = async (res: Response): Promise<YouTubeRelease[]> => {
+      if (!res.ok) throw new Error(`Piped playlists HTTP ${res.status}`);
+      const data = await res.json();
+      const items = data.items || [];
+      const releases: YouTubeRelease[] = [];
+
+      for (const it of items) {
+        if (!it.url || !it.name) continue;
+        const listId = it.url.includes('list=')
+          ? it.url.split('list=')[1].split('&')[0]
+          : '';
+        if (!listId) continue;
+        // Skip tiny playlists (1-2 random clips) unless it's an official OLAK5uy_ album
+        const count = typeof it.videos === 'number' && it.videos > 0 ? it.videos : undefined;
+        if (!listId.startsWith('OLAK5uy_') && count !== undefined && count < 3) continue;
+
+        const cleanName = (it.name || '').replace(/^Album\s*[-–:]\s*/i, '').trim();
+        const yearMatch = cleanName.match(/[\(\[]\s*(\d{4})\s*[\)\]]/);
+        let thumb = it.thumbnail || '';
+        if (thumb.includes('hqdefault.jpg')) {
+          thumb = thumb.replace('hqdefault.jpg', 'maxresdefault.jpg');
+        }
+
+        releases.push({
+          id: listId,
+          title: cleanName,
+          artist: it.uploaderName || term,
+          year: yearMatch ? yearMatch[1] : undefined,
+          thumbnail: thumb || `https://i.ytimg.com/vi/${listId}/hqdefault.jpg`,
+          trackCount: count,
+          type: 'album',
+          url: it.url,
+        });
+      }
+
+      if (releases.length === 0) throw new Error('No album playlists parsed');
+      return releases.slice(0, 12);
+    };
+
+    return await Promise.any(
+      endpoints.map(async (url) => {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 7500);
+        try {
+          const res = await fetch(url, { signal: controller.signal });
+          clearTimeout(tid);
+          return await parsePlaylists(res);
         } catch (e) {
           clearTimeout(tid);
           throw e;
@@ -283,10 +357,6 @@ class YouTubeReleaseService {
           const tid = setTimeout(() => controller.abort(), 6000);
           try {
             const res = await fetch(`${base}/api/v1/playlists/${releaseId}`, {
-              headers: {
-                'User-Agent':
-                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-              },
               signal: controller.signal,
             });
             clearTimeout(tid);
