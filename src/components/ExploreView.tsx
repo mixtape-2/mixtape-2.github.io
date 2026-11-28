@@ -43,6 +43,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingMoreAlbums, setLoadingMoreAlbums] = useState(false);
+  const [hasMoreAlbums, setHasMoreAlbums] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [history, setHistory] = useState<string[]>(() =>
     recommendationService.getSearchHistory()
@@ -88,6 +90,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         const [tRes, aRes, pRes] = await Promise.allSettled(promises);
         setTracks(tRes.status === 'fulfilled' ? tRes.value : []);
         setAlbums(aRes.status === 'fulfilled' ? aRes.value : []);
+        setHasMoreAlbums(wantAlbums && youtubeReleaseService.hasMoreReleases(clean));
         setPodcasts(pRes.status === 'fulfilled' ? pRes.value : []);
       } finally {
         setLoading(false);
@@ -124,6 +127,24 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       setPage(nextPage);
     } finally {
       setLoadingMore(false);
+    }
+  };
+
+  const handleLoadMoreAlbums = async () => {
+    const clean = query.trim();
+    if (!clean || loadingMoreAlbums) return;
+    setLoadingMoreAlbums(true);
+    try {
+      const more = await youtubeReleaseService.loadMoreReleases(clean);
+      if (more.length > 0) {
+        setAlbums((prev) => {
+          const seen = new Set(prev.map((a) => a.id));
+          return [...prev, ...more.filter((a) => !seen.has(a.id))];
+        });
+      }
+      setHasMoreAlbums(youtubeReleaseService.hasMoreReleases(clean));
+    } finally {
+      setLoadingMoreAlbums(false);
     }
   };
 
@@ -296,14 +317,25 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           {/* Albums */}
           {albums.length > 0 && (filter === 'all' || filter === 'albums') && (
             <section>
-              <div className="flex items-center gap-2 mb-3">
-                <Disc3 className="w-4 h-4 text-[var(--theme-accent)]" />
-                <h2 className="text-base font-bold text-[var(--text-primary)]">
-                  Álbumes y Lanzamientos
-                </h2>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2">
+                  <Disc3 className="w-4 h-4 text-[var(--theme-accent)]" />
+                  <h2 className="text-base font-bold text-[var(--text-primary)]">
+                    Álbumes y Lanzamientos ({albums.length})
+                  </h2>
+                </div>
+                {filter === 'all' && albums.length > 12 && (
+                  <button
+                    type="button"
+                    onClick={() => setFilter('albums')}
+                    className="text-xs font-bold text-[var(--theme-accent)] hover:underline cursor-pointer shrink-0"
+                  >
+                    Ver todos ({albums.length}) →
+                  </button>
+                )}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 lg:gap-5">
-                {albums.slice(0, filter === 'albums' ? 24 : 6).map((rel) => (
+                {(filter === 'albums' ? albums : albums.slice(0, 12)).map((rel) => (
                   <div
                     key={rel.id}
                     onClick={() => setSelectedRelease(rel)}
@@ -326,6 +358,20 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                   </div>
                 ))}
               </div>
+
+              {filter === 'albums' && hasMoreAlbums && (
+                <div className="mt-5 flex justify-center">
+                  <button
+                    type="button"
+                    disabled={loadingMoreAlbums}
+                    onClick={handleLoadMoreAlbums}
+                    className="px-6 py-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-strong)] text-xs font-bold text-[var(--text-primary)] flex items-center gap-2 transition cursor-pointer"
+                  >
+                    {loadingMoreAlbums && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    Cargar más álbumes
+                  </button>
+                </div>
+              )}
             </section>
           )}
 
