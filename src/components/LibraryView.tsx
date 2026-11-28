@@ -101,24 +101,47 @@ function groupAlphabetically<T>(
 
 const AlphaLetterBar: React.FC<{ letters: string[]; prefix: string }> = ({ letters, prefix }) => {
   if (letters.length <= 1) return null;
+
+  const scrollToLetter = (letter: string) => {
+    const el = document.getElementById(`${prefix}-${letter}`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
-    <div className="sticky top-[57px] md:top-[61px] z-10 -mx-4 sm:-mx-6 lg:-mx-10 xl:-mx-12 px-4 sm:px-6 lg:px-10 xl:px-12 py-2 bg-[var(--bg-canvas)]/92 backdrop-blur-xl border-b border-[var(--border-subtle)]">
-      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap">
+    <>
+      {/* DESKTOP / TABLET: Sticky horizontal top bar */}
+      <div className="hidden md:block sticky top-[61px] z-10 -mx-6 lg:-mx-10 xl:-mx-12 px-6 lg:px-10 xl:px-12 py-2 bg-[var(--bg-canvas)]/92 backdrop-blur-xl border-b border-[var(--border-subtle)]">
+        <div className="flex flex-wrap items-center gap-1">
+          {letters.map((letter) => (
+            <button
+              key={letter}
+              type="button"
+              onClick={() => scrollToLetter(letter)}
+              className="min-w-[28px] h-7 px-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--theme-badge-bg)] border border-[var(--border-subtle)] hover:border-[var(--theme-badge-border)] text-xs font-mono-tech font-bold text-[var(--text-secondary)] hover:text-[var(--theme-accent)] transition shrink-0 cursor-pointer"
+            >
+              {letter}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* MOBILE: Fixed vertical index bar on the right edge */}
+      <nav
+        aria-label="Índice alfabético"
+        className="md:hidden fixed right-1 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-0.5 py-1.5 px-1 rounded-full bg-[var(--bg-elevated)]/90 backdrop-blur-md border border-[var(--border-strong)] shadow-xl max-h-[60dvh] overflow-y-auto no-scrollbar"
+      >
         {letters.map((letter) => (
           <button
             key={letter}
             type="button"
-            onClick={() => {
-              const el = document.getElementById(`${prefix}-${letter}`);
-              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }}
-            className="min-w-[28px] h-7 px-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--theme-badge-bg)] border border-[var(--border-subtle)] hover:border-[var(--theme-badge-border)] text-xs font-mono-tech font-bold text-[var(--text-secondary)] hover:text-[var(--theme-accent)] transition shrink-0 cursor-pointer"
+            onClick={() => scrollToLetter(letter)}
+            className="w-6 h-5 flex items-center justify-center rounded-full text-[11px] font-mono-tech font-bold text-[var(--text-secondary)] active:bg-[var(--theme-badge-bg)] active:text-[var(--theme-accent)] transition shrink-0 cursor-pointer"
           >
             {letter}
           </button>
         ))}
-      </div>
-    </div>
+      </nav>
+    </>
   );
 };
 
@@ -127,7 +150,7 @@ const AlphaSectionHeader: React.FC<{ id: string; letter: string; count: number }
   letter,
   count,
 }) => (
-  <div id={id} className="flex items-center gap-3 scroll-mt-32 md:scroll-mt-36">
+  <div id={id} className="flex items-center gap-3 scroll-mt-20 md:scroll-mt-36">
     <span className="inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-lg bg-[var(--theme-badge-bg)] border border-[var(--theme-badge-border)] text-xs font-mono-tech font-extrabold text-[var(--theme-accent)] shrink-0">
       {letter}
     </span>
@@ -889,7 +912,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             Aún no tienes artistas en tu biblioteca.
           </div>
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-5 pr-7 md:pr-0">
             <AlphaLetterBar
               letters={artistGroups.map((g) => g.letter)}
               prefix="alpha-artists"
@@ -967,7 +990,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             Guarda álbumes desde Buscar para verlos aquí ordenados alfabéticamente.
           </div>
         ) : (
-          <div className="space-y-6">
+          <div className="space-y-6 pr-7 md:pr-0">
             <AlphaLetterBar
               letters={albumGroups.map((g) => g.letter)}
               prefix="alpha-albums"
@@ -1076,7 +1099,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               : 'Ninguna canción coincide con tu filtro.'}
           </div>
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-5 pr-7 md:pr-0">
             <AlphaLetterBar
               letters={songGroups.map((g) => g.letter)}
               prefix="alpha-songs"
@@ -1133,7 +1156,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             No sigues ningún podcast todavía. Descubre programas en la pestaña Podcasts.
           </div>
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-5 pr-7 md:pr-0">
             <AlphaLetterBar
               letters={podcastGroups.map((g) => g.letter)}
               prefix="alpha-podcasts"
@@ -1215,7 +1238,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             No tienes audiolibros guardados todavía. Descubre títulos en la pestaña Audiolibros.
           </div>
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-5 pr-7 md:pr-0">
             <AlphaLetterBar
               letters={audiobookGroups.map((g) => g.letter)}
               prefix="alpha-audiobooks"
