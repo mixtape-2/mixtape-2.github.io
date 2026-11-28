@@ -728,7 +728,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const setPlaybackRate = (rate: number) => {
-    const clamped = Math.max(0.75, Math.min(1.35, Number(rate.toFixed(2))));
+    const clamped = Math.max(0.75, Math.min(2.0, Number(rate.toFixed(2))));
     setPlaybackRateState(clamped);
     audioEngine.setPlaybackRate(clamped);
   };
