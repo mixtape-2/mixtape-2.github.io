@@ -86,7 +86,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenAddToPlaylist }) => 
       {/* MOBILE FLOATING MINI-PLAYER */}
       <div
         onClick={() => setFullScreenPlayerOpen(true)}
-        className="md:hidden fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px)+8px)] left-2.5 right-2.5 z-40 rounded-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-xl border border-[var(--border-strong)] shadow-2xl overflow-hidden cursor-pointer"
+        className="md:hidden fixed bottom-[calc(46px+max(0px,calc(env(safe-area-inset-bottom,0px)-10px))+6px)] left-2.5 right-2.5 z-40 rounded-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-xl border border-[var(--border-strong)] shadow-2xl overflow-hidden cursor-pointer"
       >
         {/* Top micro progress bar */}
         <div className="h-[2px] w-full bg-white/10">
@@ -96,8 +96,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenAddToPlaylist }) => 
           />
         </div>
 
-        <div className="flex items-center gap-3 px-3 py-2">
-          <div className="w-10 h-10 rounded-xl overflow-hidden bg-black/30 shrink-0">
+        <div className="flex items-center gap-2.5 px-3 py-1.5">
+          <div className="w-9 h-9 rounded-lg overflow-hidden bg-black/30 shrink-0">
             {currentTrack.thumbnail ? (
               <img
                 src={currentTrack.thumbnail}

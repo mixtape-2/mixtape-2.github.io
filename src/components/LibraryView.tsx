@@ -145,7 +145,7 @@ const AlphaLetterBar: React.FC<{ letters: string[]; prefix: string }> = ({ lette
 
   // Compute exact available vertical space on mobile between top header and bottom nav (+ mini-player)
   const topOffset = 64;
-  const bottomOffset = currentTrack ? 138 : 74;
+  const bottomOffset = currentTrack ? 120 : 60;
   const availableHeight = Math.max(180, viewportHeight - topOffset - bottomOffset);
   const verticalPadding = 12; // py-1.5 total
   const usableHeight = Math.max(160, availableHeight - verticalPadding);

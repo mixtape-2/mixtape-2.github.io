@@ -150,7 +150,7 @@ const AppContent: React.FC = () => {
         {/* Main Scrollable Canvas */}
         <main
           className={`flex-1 flex flex-col min-w-0 h-full overflow-y-auto overflow-x-hidden safe-top ${
-            currentTrack ? 'pb-36 md:pb-6' : 'pb-20 md:pb-6'
+            currentTrack ? 'pb-32 md:pb-6' : 'pb-16 md:pb-6'
           }`}
         >
           {/* Sticky Top Bar (Desktop Quick Search + Mobile Brand & Utility Icons) */}

@@ -16,8 +16,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, setActiveTab })
   ];
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--bg-sidebar)]/95 backdrop-blur-xl border-t border-[var(--border-subtle)] safe-bottom">
-      <div className="grid grid-cols-5 h-14">
+    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--bg-sidebar)]/95 backdrop-blur-xl border-t border-[var(--border-subtle)] pb-[max(0px,calc(env(safe-area-inset-bottom,0px)-10px))]">
+      <div className="grid grid-cols-5 h-[46px]">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive =
@@ -33,8 +33,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, setActiveTab })
                 isActive ? 'text-[var(--theme-accent)]' : 'text-[var(--text-muted)]'
               }`}
             >
-              <Icon className="w-5 h-5" />
-              <span className="text-[10px] font-semibold">{tab.label}</span>
+              <Icon className="w-[18px] h-[18px]" />
+              <span className="text-[10px] leading-none font-semibold">{tab.label}</span>
             </button>
           );
         })}
