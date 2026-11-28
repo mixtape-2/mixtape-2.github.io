@@ -70,8 +70,12 @@ interface ArtistEntry {
   tracks: Track[];
 }
 
+function getAlphaSortKey(raw: string): string {
+  return (raw || '').trim().replace(/^[^a-zA-Z0-9\u00C0-\u024F]+/, '').trim();
+}
+
 function getIndexLetter(raw: string): string {
-  const cleaned = (raw || '').trim().replace(/^[^a-zA-Z0-9\u00C0-\u024F]+/, '');
+  const cleaned = getAlphaSortKey(raw);
   if (!cleaned) return '#';
   const first = cleaned[0];
   if (first === 'ñ' || first === 'Ñ') return 'Ñ';
@@ -82,21 +86,48 @@ function getIndexLetter(raw: string): string {
   return /^[A-Z]$/.test(normalized) ? normalized : '#';
 }
 
+const CANONICAL_ALPHA_ORDER = 'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ#';
+
 function groupAlphabetically<T>(
   items: T[],
   getLabel: (item: T) => string
-): Array<{ letter: string; items: { item: T; globalIndex: number }[] }> {
-  const groups: Array<{ letter: string; items: { item: T; globalIndex: number }[] }> = [];
-  for (let i = 0; i < items.length; i++) {
-    const letter = getIndexLetter(getLabel(items[i]));
-    const last = groups[groups.length - 1];
-    if (last && last.letter === letter) {
-      last.items.push({ item: items[i], globalIndex: i });
-    } else {
-      groups.push({ letter, items: [{ item: items[i], globalIndex: i }] });
-    }
+): {
+  groups: Array<{ letter: string; items: { item: T; globalIndex: number }[] }>;
+  orderedItems: T[];
+} {
+  const buckets = new Map<string, T[]>();
+  for (const item of items) {
+    const letter = getIndexLetter(getLabel(item));
+    const list = buckets.get(letter);
+    if (list) list.push(item);
+    else buckets.set(letter, [item]);
   }
-  return groups;
+
+  const sortedLetters = Array.from(buckets.keys()).sort((a, b) => {
+    const ia = CANONICAL_ALPHA_ORDER.indexOf(a);
+    const ib = CANONICAL_ALPHA_ORDER.indexOf(b);
+    return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+  });
+
+  const groups: Array<{ letter: string; items: { item: T; globalIndex: number }[] }> = [];
+  const orderedItems: T[] = [];
+
+  for (const letter of sortedLetters) {
+    const bucket = buckets.get(letter)!;
+    bucket.sort((a, b) =>
+      getAlphaSortKey(getLabel(a)).localeCompare(getAlphaSortKey(getLabel(b)), 'es', {
+        sensitivity: 'base',
+      })
+    );
+    const indexed = bucket.map((item) => {
+      const globalIndex = orderedItems.length;
+      orderedItems.push(item);
+      return { item, globalIndex };
+    });
+    groups.push({ letter, items: indexed });
+  }
+
+  return { groups, orderedItems };
 }
 
 const AlphaLetterBar: React.FC<{ letters: string[]; prefix: string }> = ({ letters, prefix }) => {
@@ -977,7 +1008,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       );
     }
 
-    const artistGroups = groupAlphabetically(artistsAlphabetical, (a) => a.name);
+    const { groups: artistGroups } = groupAlphabetically(artistsAlphabetical, (a) => a.name);
 
     return (
       <div className="space-y-5 pb-8">
@@ -1055,7 +1086,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   // --- ALBUMS SCREEN (alphabetical cover grid -> selecting opens album player) ---
   if (section === 'albums') {
-    const albumGroups = groupAlphabetically(savedAlbums, (a) => a.name);
+    const { groups: albumGroups } = groupAlphabetically(savedAlbums, (a) => a.name);
 
     return (
       <div className="space-y-5 pb-8">
@@ -1144,7 +1175,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             (t.album || '').toLowerCase().includes(q)
         )
       : allSongsAlphabetical;
-    const songGroups = groupAlphabetically(visibleSongs, (t) => t.title);
+    const { groups: songGroups, orderedItems: orderedSongs } = groupAlphabetically(
+      visibleSongs,
+      (t) => t.title
+    );
 
     return (
       <div className="space-y-5 pb-8">
@@ -1205,8 +1239,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       key={track.id}
                       track={track}
                       index={globalIndex}
-                      queue={visibleSongs}
-                      onPlay={() => playTrack(track, visibleSongs, false, undefined, 'songs-mini')}
+                      queue={orderedSongs}
+                      onPlay={() => playTrack(track, orderedSongs, false, undefined, 'songs-mini')}
                       onAddToPlaylist={onAddTrackToPlaylist}
                     />
                   ))}
@@ -1221,7 +1255,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   // --- PODCASTS SCREEN (alphabetical vertical list) ---
   if (section === 'podcasts') {
-    const podcastGroups = groupAlphabetically(podcastsAlphabetical, (p) => p.title);
+    const { groups: podcastGroups } = groupAlphabetically(podcastsAlphabetical, (p) => p.title);
 
     return (
       <div className="space-y-5 pb-8">
@@ -1303,7 +1337,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   // --- AUDIOBOOKS SCREEN (alphabetical vertical list) ---
   if (section === 'audiobooks') {
-    const audiobookGroups = groupAlphabetically(audiobooksAlphabetical, (b) => b.title);
+    const { groups: audiobookGroups } = groupAlphabetically(audiobooksAlphabetical, (b) => b.title);
 
     return (
       <div className="space-y-5 pb-8">
