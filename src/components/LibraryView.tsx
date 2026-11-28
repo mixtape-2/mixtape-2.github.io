@@ -174,8 +174,8 @@ const AlphaLetterBar: React.FC<{ letters: string[]; prefix: string }> = ({ lette
     }
   };
 
-  // Compute exact available vertical space on mobile between top header and bottom nav (+ mini-player)
-  const topOffset = 64;
+  // Compute exact available vertical space on mobile between top header + sticky sub-header and bottom nav (+ mini-player)
+  const topOffset = 104;
   const bottomOffset = currentTrack ? 120 : 60;
   const availableHeight = Math.max(180, viewportHeight - topOffset - bottomOffset);
   const verticalPadding = 12; // py-1.5 total
@@ -187,8 +187,8 @@ const AlphaLetterBar: React.FC<{ letters: string[]; prefix: string }> = ({ lette
 
   return (
     <>
-      {/* DESKTOP / TABLET: Sticky horizontal top bar */}
-      <div className="hidden md:block sticky top-[61px] z-10 -mx-6 lg:-mx-10 xl:-mx-12 px-6 lg:px-10 xl:px-12 py-2 bg-[var(--bg-canvas)]/92 backdrop-blur-xl border-b border-[var(--border-subtle)]">
+      {/* DESKTOP / TABLET: Sticky horizontal top bar directly below StickySubHeader */}
+      <div className="hidden md:block sticky top-[105px] z-10 -mx-6 lg:-mx-10 xl:-mx-12 px-6 lg:px-10 xl:px-12 py-2 bg-[var(--bg-canvas)]/92 backdrop-blur-xl border-b border-[var(--border-subtle)]">
         <div className="flex flex-wrap items-center gap-1">
           {letters.map((letter) => (
             <button
@@ -264,12 +264,36 @@ const AlphaLetterBar: React.FC<{ letters: string[]; prefix: string }> = ({ lette
   );
 };
 
+const StickySubHeader: React.FC<{
+  backLabel: string;
+  title: string;
+  onBack: () => void;
+  rightSlot?: React.ReactNode;
+}> = ({ backLabel, title, onBack, rightSlot }) => (
+  <div className="sticky top-[57px] md:top-[61px] z-15 -mx-4 sm:-mx-6 lg:-mx-10 xl:-mx-12 -mt-4 sm:-mt-6 px-4 sm:px-6 lg:px-10 xl:px-12 py-2.5 bg-[var(--bg-canvas)]/92 backdrop-blur-xl border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
+    <div className="flex items-center gap-2.5 min-w-0">
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--theme-accent)] transition shrink-0 cursor-pointer"
+      >
+        <ArrowLeft className="w-3.5 h-3.5" />
+        <span>{backLabel}</span>
+      </button>
+      <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-[var(--text-primary)] truncate">
+        {title}
+      </h1>
+    </div>
+    {rightSlot && <div className="shrink-0">{rightSlot}</div>}
+  </div>
+);
+
 const AlphaSectionHeader: React.FC<{ id: string; letter: string; count: number }> = ({
   id,
   letter,
   count,
 }) => (
-  <div id={id} className="flex items-center gap-3 scroll-mt-20 md:scroll-mt-36">
+  <div id={id} className="flex items-center gap-3 scroll-mt-28 md:scroll-mt-44">
     <span className="inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-lg bg-[var(--theme-badge-bg)] border border-[var(--theme-badge-border)] text-xs font-mono-tech font-extrabold text-[var(--theme-accent)] shrink-0">
       {letter}
     </span>
@@ -519,18 +543,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
     return (
       <div className="space-y-6 pb-8">
-        <button
-          type="button"
-          onClick={() => {
+        <StickySubHeader
+          backLabel={backLabel}
+          title={title}
+          onBack={() => {
             setFilterText('');
             setBpmFilter('all');
             setSelectedPlaylistId(null);
           }}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--theme-accent)] hover:underline transition cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          {backLabel}
-        </button>
+        />
 
         {/* Hero Header */}
         <div className="flex flex-col sm:flex-row items-start sm:items-end gap-5 p-5 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
@@ -774,29 +795,22 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   if (section === 'playlists') {
     return (
       <div className="space-y-5 pb-8">
-        <div className="flex items-center justify-between gap-3">
-          <div>
+        <StickySubHeader
+          backLabel="Biblioteca"
+          title="Playlists"
+          onBack={() => setSection('root')}
+          rightSlot={
             <button
               type="button"
-              onClick={() => setSection('root')}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--theme-accent)] hover:underline mb-2 cursor-pointer"
+              onClick={openNewPlaylistModal}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--theme-accent)] text-white text-xs font-bold hover:brightness-110 transition cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4" />
-              Biblioteca
+              <Plus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Nueva Playlist</span>
+              <span className="sm:hidden">Nueva</span>
             </button>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-primary)]">
-              Playlists
-            </h1>
-          </div>
-          <button
-            type="button"
-            onClick={openNewPlaylistModal}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--theme-accent)] text-white text-xs font-bold hover:brightness-110 transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            Nueva Playlist
-          </button>
-        </div>
+          }
+        />
 
         <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] overflow-hidden">
           {/* Favorites Row */}
@@ -912,35 +926,30 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
       return (
         <div className="space-y-6 pb-8">
-          <div>
-            <button
-              type="button"
-              onClick={() => setSelectedArtistName(null)}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--theme-accent)] hover:underline mb-2 cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Artistas
-            </button>
-            <div className="flex items-center gap-3.5">
-              <div className="w-14 h-14 rounded-full overflow-hidden bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
-                {artistEntry?.photo ? (
-                  <img
-                    src={artistEntry.photo}
-                    alt={selectedArtistName}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <Mic2 className="w-6 h-6 text-[var(--text-muted)]" />
-                )}
-              </div>
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-primary)]">
-                  {selectedArtistName}
-                </h1>
-                <p className="text-xs text-[var(--text-muted)]">
-                  {artistAlbums.length} {artistAlbums.length === 1 ? 'álbum guardado' : 'álbumes guardados'}
-                </p>
-              </div>
+          <StickySubHeader
+            backLabel="Artistas"
+            title={selectedArtistName}
+            onBack={() => setSelectedArtistName(null)}
+          />
+          <div className="flex items-center gap-3.5">
+            <div className="w-14 h-14 rounded-full overflow-hidden bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
+              {artistEntry?.photo ? (
+                <img
+                  src={artistEntry.photo}
+                  alt={selectedArtistName}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Mic2 className="w-6 h-6 text-[var(--text-muted)]" />
+              )}
+            </div>
+            <div>
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
+                {selectedArtistName}
+              </h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                {artistAlbums.length} {artistAlbums.length === 1 ? 'álbum guardado' : 'álbumes guardados'}
+              </p>
             </div>
           </div>
 
@@ -1012,19 +1021,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
     return (
       <div className="space-y-5 pb-8">
-        <div>
-          <button
-            type="button"
-            onClick={() => setSection('root')}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--theme-accent)] hover:underline mb-2 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Biblioteca
-          </button>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-primary)]">
-            Artistas
-          </h1>
-        </div>
+        <StickySubHeader
+          backLabel="Biblioteca"
+          title="Artistas"
+          onBack={() => setSection('root')}
+        />
 
         {artistsAlphabetical.length === 0 ? (
           <div className="py-16 text-center rounded-2xl border border-dashed border-[var(--border-strong)] text-sm text-[var(--text-muted)]">
@@ -1090,19 +1091,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
     return (
       <div className="space-y-5 pb-8">
-        <div>
-          <button
-            type="button"
-            onClick={() => setSection('root')}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--theme-accent)] hover:underline mb-2 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Biblioteca
-          </button>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-primary)]">
-            Álbumes
-          </h1>
-        </div>
+        <StickySubHeader
+          backLabel="Biblioteca"
+          title="Álbumes"
+          onBack={() => setSection('root')}
+        />
 
         {savedAlbums.length === 0 ? (
           <div className="py-16 text-center rounded-2xl border border-dashed border-[var(--border-strong)] text-sm text-[var(--text-muted)]">
@@ -1181,38 +1174,28 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     );
 
     return (
-      <div className="space-y-5 pb-8">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <button
-              type="button"
-              onClick={() => {
-                setSongsSearch('');
-                setSection('root');
-              }}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--theme-accent)] hover:underline mb-2 cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Biblioteca
-            </button>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-primary)]">
-              Canciones
-            </h1>
-          </div>
+      <div className="space-y-4 pb-8">
+        <StickySubHeader
+          backLabel="Biblioteca"
+          title="Canciones"
+          onBack={() => {
+            setSongsSearch('');
+            setSection('root');
+          }}
+        />
 
-          {allSongsAlphabetical.length > 0 && (
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={songsSearch}
-                onChange={(e) => setSongsSearch(e.target.value)}
-                placeholder="Filtrar canciones..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--theme-accent)]"
-              />
-            </div>
-          )}
-        </div>
+        {allSongsAlphabetical.length > 0 && (
+          <div className="relative w-full sm:max-w-xs pr-7 md:pr-0">
+            <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={songsSearch}
+              onChange={(e) => setSongsSearch(e.target.value)}
+              placeholder="Filtrar canciones..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--theme-accent)]"
+            />
+          </div>
+        )}
 
         {visibleSongs.length === 0 ? (
           <div className="py-16 text-center rounded-2xl border border-dashed border-[var(--border-strong)] text-sm text-[var(--text-muted)]">
@@ -1259,19 +1242,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
     return (
       <div className="space-y-5 pb-8">
-        <div>
-          <button
-            type="button"
-            onClick={() => setSection('root')}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--theme-accent)] hover:underline mb-2 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Biblioteca
-          </button>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-primary)]">
-            Podcasts
-          </h1>
-        </div>
+        <StickySubHeader
+          backLabel="Biblioteca"
+          title="Podcasts"
+          onBack={() => setSection('root')}
+        />
 
         {podcastsAlphabetical.length === 0 ? (
           <div className="py-16 text-center rounded-2xl border border-dashed border-[var(--border-strong)] text-sm text-[var(--text-muted)]">
@@ -1341,19 +1316,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
     return (
       <div className="space-y-5 pb-8">
-        <div>
-          <button
-            type="button"
-            onClick={() => setSection('root')}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--theme-accent)] hover:underline mb-2 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Biblioteca
-          </button>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-primary)]">
-            Audiolibros
-          </h1>
-        </div>
+        <StickySubHeader
+          backLabel="Biblioteca"
+          title="Audiolibros"
+          onBack={() => setSection('root')}
+        />
 
         {audiobooksAlphabetical.length === 0 ? (
           <div className="py-16 text-center rounded-2xl border border-dashed border-[var(--border-strong)] text-sm text-[var(--text-muted)]">
