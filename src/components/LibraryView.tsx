@@ -70,6 +70,72 @@ interface ArtistEntry {
   tracks: Track[];
 }
 
+function getIndexLetter(raw: string): string {
+  const cleaned = (raw || '').trim().replace(/^[^a-zA-Z0-9\u00C0-\u024F]+/, '');
+  if (!cleaned) return '#';
+  const first = cleaned[0];
+  if (first === 'ñ' || first === 'Ñ') return 'Ñ';
+  const normalized = first
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
+  return /^[A-Z]$/.test(normalized) ? normalized : '#';
+}
+
+function groupAlphabetically<T>(
+  items: T[],
+  getLabel: (item: T) => string
+): Array<{ letter: string; items: { item: T; globalIndex: number }[] }> {
+  const groups: Array<{ letter: string; items: { item: T; globalIndex: number }[] }> = [];
+  for (let i = 0; i < items.length; i++) {
+    const letter = getIndexLetter(getLabel(items[i]));
+    const last = groups[groups.length - 1];
+    if (last && last.letter === letter) {
+      last.items.push({ item: items[i], globalIndex: i });
+    } else {
+      groups.push({ letter, items: [{ item: items[i], globalIndex: i }] });
+    }
+  }
+  return groups;
+}
+
+const AlphaLetterBar: React.FC<{ letters: string[]; prefix: string }> = ({ letters, prefix }) => {
+  if (letters.length <= 1) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1 pb-1">
+      {letters.map((letter) => (
+        <button
+          key={letter}
+          type="button"
+          onClick={() => {
+            const el = document.getElementById(`${prefix}-${letter}`);
+            el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          className="min-w-[28px] h-7 px-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--theme-badge-bg)] border border-[var(--border-subtle)] hover:border-[var(--theme-badge-border)] text-xs font-mono-tech font-bold text-[var(--text-secondary)] hover:text-[var(--theme-accent)] transition cursor-pointer"
+        >
+          {letter}
+        </button>
+      ))}
+    </div>
+  );
+};
+
+const AlphaSectionHeader: React.FC<{ id: string; letter: string; count: number }> = ({
+  id,
+  letter,
+  count,
+}) => (
+  <div id={id} className="flex items-center gap-3 scroll-mt-4">
+    <span className="inline-flex items-center justify-center min-w-[28px] h-7 px-2 rounded-lg bg-[var(--theme-badge-bg)] border border-[var(--theme-badge-border)] text-xs font-mono-tech font-extrabold text-[var(--theme-accent)] shrink-0">
+      {letter}
+    </span>
+    <div className="h-px flex-1 bg-[var(--border-subtle)]" />
+    <span className="text-xs font-mono-tech text-[var(--text-muted)] shrink-0 tabular-nums">
+      {count}
+    </span>
+  </div>
+);
+
 export const LibraryView: React.FC<LibraryViewProps> = ({
   selectedPlaylistId,
   setSelectedPlaylistId,
@@ -798,6 +864,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       );
     }
 
+    const artistGroups = groupAlphabetically(artistsAlphabetical, (a) => a.name);
+
     return (
       <div className="space-y-5 pb-8">
         <div>
@@ -819,36 +887,51 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             Aún no tienes artistas en tu biblioteca.
           </div>
         ) : (
-          <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] overflow-hidden">
-            {artistsAlphabetical.map((artist) => (
-              <div
-                key={artist.name}
-                onClick={() => setSelectedArtistName(artist.name)}
-                className="flex items-center gap-3.5 px-4 py-3 hover:bg-[var(--bg-surface-hover)] transition cursor-pointer"
-              >
-                <div className="w-11 h-11 rounded-full overflow-hidden bg-black/30 flex items-center justify-center shrink-0">
-                  {artist.photo ? (
-                    <img
-                      src={artist.photo}
-                      alt={artist.name}
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <Mic2 className="w-5 h-5 text-[var(--text-muted)]" />
-                  )}
+          <div className="space-y-5">
+            <AlphaLetterBar
+              letters={artistGroups.map((g) => g.letter)}
+              prefix="alpha-artists"
+            />
+            {artistGroups.map((group) => (
+              <div key={group.letter} className="space-y-2.5">
+                <AlphaSectionHeader
+                  id={`alpha-artists-${group.letter}`}
+                  letter={group.letter}
+                  count={group.items.length}
+                />
+                <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] overflow-hidden">
+                  {group.items.map(({ item: artist }) => (
+                    <div
+                      key={artist.name}
+                      onClick={() => setSelectedArtistName(artist.name)}
+                      className="flex items-center gap-3.5 px-4 py-3 hover:bg-[var(--bg-surface-hover)] transition cursor-pointer"
+                    >
+                      <div className="w-11 h-11 rounded-full overflow-hidden bg-black/30 flex items-center justify-center shrink-0">
+                        {artist.photo ? (
+                          <img
+                            src={artist.photo}
+                            alt={artist.name}
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Mic2 className="w-5 h-5 text-[var(--text-muted)]" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-bold text-[var(--text-primary)] truncate">
+                          {artist.name}
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          {artist.albums.length > 0
+                            ? `${artist.albums.length} ${artist.albums.length === 1 ? 'álbum' : 'álbumes'}`
+                            : `${artist.tracks.length} ${artist.tracks.length === 1 ? 'canción' : 'canciones'}`}
+                        </p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                    </div>
+                  ))}
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-[var(--text-primary)] truncate">
-                    {artist.name}
-                  </p>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    {artist.albums.length > 0
-                      ? `${artist.albums.length} ${artist.albums.length === 1 ? 'álbum' : 'álbumes'}`
-                      : `${artist.tracks.length} ${artist.tracks.length === 1 ? 'canción' : 'canciones'}`}
-                  </p>
-                </div>
-                <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
               </div>
             ))}
           </div>
@@ -859,6 +942,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   // --- ALBUMS SCREEN (alphabetical cover grid -> selecting opens album player) ---
   if (section === 'albums') {
+    const albumGroups = groupAlphabetically(savedAlbums, (a) => a.name);
+
     return (
       <div className="space-y-5 pb-8">
         <div>
@@ -880,36 +965,53 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             Guarda álbumes desde Buscar para verlos aquí ordenados alfabéticamente.
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 lg:gap-5">
-            {savedAlbums.map((alb) => (
-              <div
-                key={alb.id}
-                onClick={() => {
-                  setSelectedPlaylistId(alb.id);
-                  if (alb.tracks.length > 0) {
-                    playTape(alb, 0);
-                  }
-                }}
-                className="group p-3 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] transition cursor-pointer"
-              >
-                <div className="relative aspect-square rounded-xl overflow-hidden bg-black/30 mb-2.5">
-                  {alb.coverUrl || alb.tracks[0]?.thumbnail ? (
-                    <img
-                      src={alb.coverUrl || alb.tracks[0]?.thumbnail}
-                      alt={alb.name}
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[var(--text-muted)]">
-                      <Disc3 className="w-10 h-10" />
+          <div className="space-y-6">
+            <AlphaLetterBar
+              letters={albumGroups.map((g) => g.letter)}
+              prefix="alpha-albums"
+            />
+            {albumGroups.map((group) => (
+              <div key={group.letter} className="space-y-3">
+                <AlphaSectionHeader
+                  id={`alpha-albums-${group.letter}`}
+                  letter={group.letter}
+                  count={group.items.length}
+                />
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 lg:gap-5">
+                  {group.items.map(({ item: alb }) => (
+                    <div
+                      key={alb.id}
+                      onClick={() => {
+                        setSelectedPlaylistId(alb.id);
+                        if (alb.tracks.length > 0) {
+                          playTape(alb, 0);
+                        }
+                      }}
+                      className="group p-3 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] transition cursor-pointer"
+                    >
+                      <div className="relative aspect-square rounded-xl overflow-hidden bg-black/30 mb-2.5">
+                        {alb.coverUrl || alb.tracks[0]?.thumbnail ? (
+                          <img
+                            src={alb.coverUrl || alb.tracks[0]?.thumbnail}
+                            alt={alb.name}
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-[var(--text-muted)]">
+                            <Disc3 className="w-10 h-10" />
+                          </div>
+                        )}
+                      </div>
+                      <p className="text-sm font-bold text-[var(--text-primary)] truncate">
+                        {alb.name}
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+                        {alb.artist || alb.tracks[0]?.artist || 'Álbum'}
+                      </p>
                     </div>
-                  )}
+                  ))}
                 </div>
-                <p className="text-sm font-bold text-[var(--text-primary)] truncate">{alb.name}</p>
-                <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                  {alb.artist || alb.tracks[0]?.artist || 'Álbum'}
-                </p>
               </div>
             ))}
           </div>
@@ -929,6 +1031,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             (t.album || '').toLowerCase().includes(q)
         )
       : allSongsAlphabetical;
+    const songGroups = groupAlphabetically(visibleSongs, (t) => t.title);
 
     return (
       <div className="space-y-5 pb-8">
@@ -971,16 +1074,31 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               : 'Ninguna canción coincide con tu filtro.'}
           </div>
         ) : (
-          <div className="space-y-1">
-            {visibleSongs.map((track, idx) => (
-              <TrackRow
-                key={track.id}
-                track={track}
-                index={idx}
-                queue={visibleSongs}
-                onPlay={() => playTrack(track, visibleSongs, false, undefined, 'songs-mini')}
-                onAddToPlaylist={onAddTrackToPlaylist}
-              />
+          <div className="space-y-5">
+            <AlphaLetterBar
+              letters={songGroups.map((g) => g.letter)}
+              prefix="alpha-songs"
+            />
+            {songGroups.map((group) => (
+              <div key={group.letter} className="space-y-2">
+                <AlphaSectionHeader
+                  id={`alpha-songs-${group.letter}`}
+                  letter={group.letter}
+                  count={group.items.length}
+                />
+                <div className="space-y-1">
+                  {group.items.map(({ item: track, globalIndex }) => (
+                    <TrackRow
+                      key={track.id}
+                      track={track}
+                      index={globalIndex}
+                      queue={visibleSongs}
+                      onPlay={() => playTrack(track, visibleSongs, false, undefined, 'songs-mini')}
+                      onAddToPlaylist={onAddTrackToPlaylist}
+                    />
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         )}
@@ -990,6 +1108,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   // --- PODCASTS SCREEN (alphabetical vertical list) ---
   if (section === 'podcasts') {
+    const podcastGroups = groupAlphabetically(podcastsAlphabetical, (p) => p.title);
+
     return (
       <div className="space-y-5 pb-8">
         <div>
@@ -1011,32 +1131,49 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             No sigues ningún podcast todavía. Descubre programas en la pestaña Podcasts.
           </div>
         ) : (
-          <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] overflow-hidden">
-            {podcastsAlphabetical.map((show) => (
-              <div
-                key={show.id}
-                onClick={() => setSelectedPodcast(show)}
-                className="flex items-center gap-3.5 px-4 py-3 hover:bg-[var(--bg-surface-hover)] transition cursor-pointer"
-              >
-                <div className="w-12 h-12 rounded-xl overflow-hidden bg-black/30 flex items-center justify-center shrink-0">
-                  {show.artwork ? (
-                    <img
-                      src={show.artwork}
-                      alt={show.title}
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <Podcast className="w-5 h-5 text-[var(--text-muted)]" />
-                  )}
+          <div className="space-y-5">
+            <AlphaLetterBar
+              letters={podcastGroups.map((g) => g.letter)}
+              prefix="alpha-podcasts"
+            />
+            {podcastGroups.map((group) => (
+              <div key={group.letter} className="space-y-2.5">
+                <AlphaSectionHeader
+                  id={`alpha-podcasts-${group.letter}`}
+                  letter={group.letter}
+                  count={group.items.length}
+                />
+                <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] overflow-hidden">
+                  {group.items.map(({ item: show }) => (
+                    <div
+                      key={show.id}
+                      onClick={() => setSelectedPodcast(show)}
+                      className="flex items-center gap-3.5 px-4 py-3 hover:bg-[var(--bg-surface-hover)] transition cursor-pointer"
+                    >
+                      <div className="w-12 h-12 rounded-xl overflow-hidden bg-black/30 flex items-center justify-center shrink-0">
+                        {show.artwork ? (
+                          <img
+                            src={show.artwork}
+                            alt={show.title}
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Podcast className="w-5 h-5 text-[var(--text-muted)]" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-bold text-[var(--text-primary)] truncate">
+                          {show.title}
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+                          {show.author}
+                        </p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                    </div>
+                  ))}
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-[var(--text-primary)] truncate">
-                    {show.title}
-                  </p>
-                  <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">{show.author}</p>
-                </div>
-                <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
               </div>
             ))}
           </div>
@@ -1053,6 +1190,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   // --- AUDIOBOOKS SCREEN (alphabetical vertical list) ---
   if (section === 'audiobooks') {
+    const audiobookGroups = groupAlphabetically(audiobooksAlphabetical, (b) => b.title);
+
     return (
       <div className="space-y-5 pb-8">
         <div>
@@ -1074,34 +1213,49 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             No tienes audiolibros guardados todavía. Descubre títulos en la pestaña Audiolibros.
           </div>
         ) : (
-          <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] overflow-hidden">
-            {audiobooksAlphabetical.map((book) => (
-              <div
-                key={book.id}
-                onClick={() => setSelectedAudiobook(book)}
-                className="flex items-center gap-3.5 px-4 py-3 hover:bg-[var(--bg-surface-hover)] transition cursor-pointer"
-              >
-                <div className="w-12 h-12 rounded-xl overflow-hidden bg-black/30 flex items-center justify-center shrink-0">
-                  {book.artwork ? (
-                    <img
-                      src={book.artwork}
-                      alt={book.title}
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <BookOpen className="w-5 h-5 text-[var(--text-muted)]" />
-                  )}
+          <div className="space-y-5">
+            <AlphaLetterBar
+              letters={audiobookGroups.map((g) => g.letter)}
+              prefix="alpha-audiobooks"
+            />
+            {audiobookGroups.map((group) => (
+              <div key={group.letter} className="space-y-2.5">
+                <AlphaSectionHeader
+                  id={`alpha-audiobooks-${group.letter}`}
+                  letter={group.letter}
+                  count={group.items.length}
+                />
+                <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)] overflow-hidden">
+                  {group.items.map(({ item: book }) => (
+                    <div
+                      key={book.id}
+                      onClick={() => setSelectedAudiobook(book)}
+                      className="flex items-center gap-3.5 px-4 py-3 hover:bg-[var(--bg-surface-hover)] transition cursor-pointer"
+                    >
+                      <div className="w-12 h-12 rounded-xl overflow-hidden bg-black/30 flex items-center justify-center shrink-0">
+                        {book.artwork ? (
+                          <img
+                            src={book.artwork}
+                            alt={book.title}
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <BookOpen className="w-5 h-5 text-[var(--text-muted)]" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-bold text-[var(--text-primary)] truncate">
+                          {book.title}
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+                          {book.author} · {book.provider === 'archive' ? 'Capítulos' : 'YouTube'}
+                        </p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                    </div>
+                  ))}
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-[var(--text-primary)] truncate">
-                    {book.title}
-                  </p>
-                  <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                    {book.author} · {book.provider === 'archive' ? 'Capítulos' : 'YouTube'}
-                  </p>
-                </div>
-                <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
               </div>
             ))}
           </div>
