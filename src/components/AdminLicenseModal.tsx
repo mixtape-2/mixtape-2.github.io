@@ -10,6 +10,7 @@ import {
   Smartphone,
   Clock,
   Sparkles,
+  ClipboardPaste,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -41,10 +42,102 @@ export const AdminLicenseModal: React.FC = () => {
     durationLabel: string;
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [pasteFeedback, setPasteFeedback] = useState<string | null>(null);
 
   if (!isAdminModalOpen || session?.role !== 'admin') {
     return null;
   }
+
+  /**
+   * Parses any pasted WhatsApp message or Mixtape snippet to auto-fill Device ID & Username.
+   */
+  const parseAndApplyWhatsAppText = (raw: string): boolean => {
+    const text = raw.trim();
+    if (!text) return false;
+
+    // 1. Extract Device ID (EQ-XXXX-XXXX, with or without dashes/spaces)
+    const eqMatch = text.match(/EQ[\s\-_]*([0-9A-Fa-f]{4})[\s\-_]*([0-9A-Fa-f]{4})/i);
+    const extractedDevice = eqMatch
+      ? `EQ-${eqMatch[1].toUpperCase()}-${eqMatch[2].toUpperCase()}`
+      : '';
+
+    // 2. Extract Username (explicit label first, then natural WhatsApp phrasing, then remaining clean text)
+    let extractedUser = '';
+    const labeledMatch = text.match(
+      /(?:usuario|user|nombre)\s*[:\-]\s*([^\r\n|,;]+)/i
+    );
+    if (labeledMatch && labeledMatch[1]) {
+      extractedUser = labeledMatch[1]
+        .replace(/EQ[\s\-_]*[0-9A-Fa-f]{4}[\s\-_]*[0-9A-Fa-f]{4}/gi, '')
+        .trim();
+    } else {
+      const introMatch = text.match(/(?:soy|me llamo|para)\s+([a-zA-ZÀ-ÿ0-9._-]+(?:\s+[a-zA-ZÀ-ÿ0-9._-]+)?)/i);
+      if (introMatch && introMatch[1]) {
+        extractedUser = introMatch[1].trim();
+      } else if (extractedDevice) {
+        // Strip the EQ code, URLs, emojis, punctuation & common filler words
+        const remainder = text
+          .replace(/EQ[\s\-_]*[0-9A-Fa-f]{4}[\s\-_]*[0-9A-Fa-f]{4}/gi, ' ')
+          .replace(/MX[\s\-_]*[0-9A-Za-z\-]+/gi, ' ')
+          .replace(/https?:\/\/\S+/gi, ' ')
+          .replace(/[^\p{L}\p{N}\s._-]/gu, ' ')
+          .replace(
+            /\b(hola|buenas|buenos|dias|tardes|noches|mi|id|codigo|código|equipo|vinculado|dispositivo|clave|contraseña|acceso|privado|mixtape|hifi|hi|fi|validez|permanente|nota|esta|solo|funciona|en|tu|es|el|la|de|por|favor|gracias|saludos)\b/gi,
+            ' '
+          )
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (remainder && remainder.split(' ').length <= 3) {
+          extractedUser = remainder;
+        }
+      }
+    }
+
+    if (!extractedDevice && !extractedUser) return false;
+
+    if (extractedDevice) setTargetDevice(extractedDevice);
+    if (extractedUser) setTargetUser(extractedUser);
+    setError(null);
+
+    if (extractedDevice && extractedUser) {
+      setPasteFeedback(`Detectado: ${extractedUser} · ${extractedDevice}`);
+    } else if (extractedDevice) {
+      setPasteFeedback(`ID de equipo detectado: ${extractedDevice}`);
+    } else {
+      setPasteFeedback(`Usuario detectado: ${extractedUser}`);
+    }
+    setTimeout(() => setPasteFeedback(null), 3500);
+    return true;
+  };
+
+  const handlePasteFromClipboard = async () => {
+    setError(null);
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (!clip || !clip.trim()) {
+        setError('El portapapeles está vacío.');
+        return;
+      }
+      if (!parseAndApplyWhatsAppText(clip)) {
+        setError(
+          'No se detectó un ID de equipo (EQ-XXXX-XXXX) ni usuario en el texto copiado.'
+        );
+      }
+    } catch {
+      setError(
+        'Tu navegador bloqueó el acceso automático al portapapeles. Pega el mensaje directamente en el campo de abajo.'
+      );
+    }
+  };
+
+  const handleSmartFieldPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text');
+    if (pasted && (pasted.includes('\n') || /EQ[\s\-_]*[0-9A-Fa-f]{4}/i.test(pasted))) {
+      if (parseAndApplyWhatsAppText(pasted)) {
+        e.preventDefault();
+      }
+    }
+  };
 
   const handleGenerate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,6 +215,47 @@ export const AdminLicenseModal: React.FC = () => {
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Quick Paste from WhatsApp Bar */}
+          <div className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                Autocompletar desde WhatsApp
+              </span>
+              <button
+                type="button"
+                onClick={handlePasteFromClipboard}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--theme-badge-bg)] border border-[var(--theme-badge-border)] text-[var(--theme-accent)] text-xs font-bold hover:brightness-110 transition cursor-pointer shrink-0"
+              >
+                <ClipboardPaste className="w-3.5 h-3.5" />
+                <span>Pegar mensaje</span>
+              </button>
+            </div>
+            <input
+              type="text"
+              value=""
+              onChange={(e) => parseAndApplyWhatsAppText(e.target.value)}
+              onPaste={(e) => {
+                const txt = e.clipboardData.getData('text');
+                if (txt) {
+                  e.preventDefault();
+                  if (!parseAndApplyWhatsAppText(txt)) {
+                    setError(
+                      'No se detectó un ID de equipo (EQ-XXXX-XXXX) ni usuario en el mensaje pegado.'
+                    );
+                  }
+                }
+              }}
+              placeholder="O pega aquí directamente el texto de WhatsApp..."
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-strong)] focus:border-[var(--theme-accent)] focus:outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+            />
+            {pasteFeedback && (
+              <p className="text-xs text-emerald-400 font-semibold flex items-center gap-1.5">
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span>{pasteFeedback}</span>
+              </p>
+            )}
+          </div>
+
           {/* Generator Form */}
           <form onSubmit={handleGenerate} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -135,6 +269,7 @@ export const AdminLicenseModal: React.FC = () => {
                     type="text"
                     value={targetUser}
                     onChange={(e) => setTargetUser(e.target.value)}
+                    onPaste={handleSmartFieldPaste}
                     placeholder="Ej: carlos"
                     className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] focus:border-[var(--theme-accent)] focus:outline-none text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                   />
@@ -151,6 +286,7 @@ export const AdminLicenseModal: React.FC = () => {
                     type="text"
                     value={targetDevice}
                     onChange={(e) => setTargetDevice(e.target.value)}
+                    onPaste={handleSmartFieldPaste}
                     placeholder="EQ-XXXX-XXXX"
                     className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] focus:border-[var(--theme-accent)] focus:outline-none text-sm text-[var(--theme-accent)] placeholder:text-[var(--text-muted)] font-mono-tech uppercase"
                   />

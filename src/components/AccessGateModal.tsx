@@ -47,7 +47,11 @@ export const AccessGateModal: React.FC = () => {
   }
 
   const handleCopyDeviceId = () => {
-    navigator.clipboard.writeText(deviceId).catch(() => {});
+    const cleanUser = username.trim();
+    const textToCopy = cleanUser
+      ? `Usuario: ${cleanUser}\nID de equipo: ${deviceId}`
+      : deviceId;
+    navigator.clipboard.writeText(textToCopy).catch(() => {});
     setCopiedDevice(true);
     setTimeout(() => setCopiedDevice(false), 2200);
   };
