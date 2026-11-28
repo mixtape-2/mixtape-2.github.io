@@ -6,10 +6,14 @@ import { audioEngine } from '../services/audioEngine';
 
 const FOLLOWED_PODCASTS_KEY = 'mixtape_followed_podcasts_v1';
 const SAVED_AUDIOBOOKS_KEY = 'mixtape_saved_audiobooks_v1';
+export const DISLIKED_TRACKS_KEY = 'mixtape_disliked_tracks_v1';
+export const DISLIKED_ARTISTS_KEY = 'mixtape_disliked_artists_v1';
 
 interface LibraryContextType {
   playlists: Playlist[];
   likedTracks: Track[];
+  dislikedTracks: Track[];
+  dislikedArtists: string[];
   followedPodcasts: PodcastShow[];
   savedAudiobooks: AudiobookItem[];
   settings: UserSettings;
@@ -45,6 +49,11 @@ interface LibraryContextType {
   removeLikedTrack: (trackId: string) => void;
   clearLikedTracks: () => void;
   isLiked: (trackId: string) => boolean;
+  isDisliked: (trackId: string) => boolean;
+  toggleDislike: (track: Track) => void;
+  isArtistDisliked: (artist: string) => boolean;
+  toggleDislikeArtist: (artist: string) => void;
+  clearDislikes: () => void;
   isPodcastFollowed: (showId: string) => boolean;
   toggleFollowPodcast: (show: PodcastShow) => void;
   isAudiobookSaved: (bookId: string) => boolean;
@@ -506,6 +515,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const toggleLike = (track: Track) => {
+    let wasAdded = false;
     setLikedTracks((prev) => {
       const exists = prev.some((t) => t.id === track.id);
       let updated: Track[];
@@ -513,12 +523,23 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         syncService.recordLikedTrackDeleted(track.id);
         updated = prev.filter((t) => t.id !== track.id);
       } else {
+        wasAdded = true;
         syncService.recordTrackLiked(track.id);
         updated = [{ ...track, addedAt: Date.now() }, ...prev];
       }
       persistLikedTracks(updated);
       return updated;
     });
+    if (wasAdded) {
+      setDislikedTracks((prev) => {
+        if (!prev.some((t) => t.id === track.id)) return prev;
+        const updated = prev.filter((t) => t.id !== track.id);
+        try {
+          localStorage.setItem(DISLIKED_TRACKS_KEY, JSON.stringify(updated));
+        } catch {}
+        return updated;
+      });
+    }
   };
 
   const addMultipleToLiked = (tracks: Track[]) => {
@@ -585,6 +606,74 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
   };
 
+  const [dislikedTracks, setDislikedTracks] = useState<Track[]>(() => {
+    try {
+      const raw = localStorage.getItem(DISLIKED_TRACKS_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [dislikedArtists, setDislikedArtists] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(DISLIKED_ARTISTS_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const isDisliked = (trackId: string): boolean => {
+    return dislikedTracks.some((t) => t.id === trackId);
+  };
+
+  const toggleDislike = (track: Track) => {
+    setDislikedTracks((prev) => {
+      const exists = prev.some((t) => t.id === track.id);
+      const updated = exists
+        ? prev.filter((t) => t.id !== track.id)
+        : [{ ...track, addedAt: Date.now() }, ...prev];
+      try {
+        localStorage.setItem(DISLIKED_TRACKS_KEY, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+    // If the track was in Favorites, remove it when marked as disliked
+    if (likedRef.current.some((t) => t.id === track.id)) {
+      removeLikedTrack(track.id);
+    }
+  };
+
+  const isArtistDisliked = (artist: string): boolean => {
+    const norm = (artist || '').trim().toLowerCase();
+    return Boolean(norm) && dislikedArtists.some((a) => a.toLowerCase() === norm);
+  };
+
+  const toggleDislikeArtist = (artist: string) => {
+    const clean = (artist || '').trim();
+    if (!clean) return;
+    setDislikedArtists((prev) => {
+      const exists = prev.some((a) => a.toLowerCase() === clean.toLowerCase());
+      const updated = exists
+        ? prev.filter((a) => a.toLowerCase() !== clean.toLowerCase())
+        : [clean, ...prev];
+      try {
+        localStorage.setItem(DISLIKED_ARTISTS_KEY, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+  };
+
+  const clearDislikes = () => {
+    setDislikedTracks([]);
+    setDislikedArtists([]);
+    try {
+      localStorage.removeItem(DISLIKED_TRACKS_KEY);
+      localStorage.removeItem(DISLIKED_ARTISTS_KEY);
+    } catch {}
+  };
+
   const [savedAudiobooks, setSavedAudiobooks] = useState<AudiobookItem[]>(() => {
     try {
       const raw = localStorage.getItem(SAVED_AUDIOBOOKS_KEY);
@@ -616,6 +705,8 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       value={{
         playlists,
         likedTracks,
+        dislikedTracks,
+        dislikedArtists,
         followedPodcasts,
         savedAudiobooks,
         settings,
@@ -633,6 +724,11 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         removeLikedTrack,
         clearLikedTracks,
         isLiked,
+        isDisliked,
+        toggleDislike,
+        isArtistDisliked,
+        toggleDislikeArtist,
+        clearDislikes,
         isPodcastFollowed,
         toggleFollowPodcast,
         isAudiobookSaved,

@@ -4,6 +4,8 @@ import {
   Play,
   Pause,
   Heart,
+  ThumbsDown,
+  Ban,
   Plus,
   ListEnd,
   ListStart,
@@ -71,11 +73,14 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   hideThumbnail = false,
 }) => {
   const { currentTrack, isPlaying, playTrack, togglePlay, addToQueue, playNext } = usePlayer();
-  const { isLiked, toggleLike } = useLibrary();
+  const { isLiked, toggleLike, isDisliked, toggleDislike, isArtistDisliked, toggleDislikeArtist } =
+    useLibrary();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const isCurrent = currentTrack?.id === track.id;
   const liked = isLiked(track.id);
+  const disliked = isDisliked(track.id);
+  const artistDisliked = isArtistDisliked(track.artist);
 
   const handleRowPlay = () => {
     if (selectable && onToggleSelect) {
@@ -195,6 +200,9 @@ export const TrackRow: React.FC<TrackRowProps> = ({
             {liked && (
               <Heart className="w-3 h-3 text-[var(--theme-accent)] fill-current shrink-0 sm:hidden" />
             )}
+            {disliked && (
+              <ThumbsDown className="w-3 h-3 text-red-400 fill-current shrink-0 sm:hidden" />
+            )}
             <p className="text-xs text-[var(--text-secondary)] truncate">
               {track.artist}
               {track.album && track.album !== track.artist ? ` · ${track.album}` : ''}
@@ -271,6 +279,23 @@ export const TrackRow: React.FC<TrackRowProps> = ({
             title={liked ? 'Quitar de favoritos' : 'Añadir a favoritos'}
           >
             <Heart className={`w-4 h-4 ${liked ? 'fill-current' : ''}`} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => toggleDislike(track)}
+            className={`p-1.5 rounded-lg transition cursor-pointer ${
+              disliked
+                ? 'text-red-400'
+                : 'text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:text-red-400'
+            }`}
+            title={
+              disliked
+                ? 'Quitar de No me gusta'
+                : 'No me gusta (ajustar recomendaciones)'
+            }
+          >
+            <ThumbsDown className={`w-4 h-4 ${disliked ? 'fill-current' : ''}`} />
           </button>
 
           <button
@@ -383,6 +408,40 @@ export const TrackRow: React.FC<TrackRowProps> = ({
                   />
                   <span>{liked ? 'Quitar de Favoritos' : 'Añadir a Favoritos'}</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => runAndClose(() => toggleDislike(track))}
+                  className="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl text-sm font-semibold text-[var(--text-primary)] active:bg-[var(--bg-surface-hover)] transition text-left cursor-pointer"
+                >
+                  <ThumbsDown
+                    className={`w-5 h-5 ${
+                      disliked ? 'text-red-400 fill-current' : 'text-[var(--text-secondary)]'
+                    }`}
+                  />
+                  <span>
+                    {disliked ? 'Quitar de No me gusta' : 'No me gusta (menos como esto)'}
+                  </span>
+                </button>
+
+                {track.artist && track.artist.trim().length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => runAndClose(() => toggleDislikeArtist(track.artist))}
+                    className="w-full flex items-center gap-3.5 px-3.5 py-3 rounded-xl text-sm font-semibold text-[var(--text-primary)] active:bg-[var(--bg-surface-hover)] transition text-left cursor-pointer"
+                  >
+                    <Ban
+                      className={`w-5 h-5 ${
+                        artistDisliked ? 'text-red-400' : 'text-[var(--text-secondary)]'
+                      }`}
+                    />
+                    <span className="truncate">
+                      {artistDisliked
+                        ? `Volver a recomendar a ${track.artist}`
+                        : `No recomendar a ${track.artist}`}
+                    </span>
+                  </button>
+                )}
 
                 <button
                   type="button"

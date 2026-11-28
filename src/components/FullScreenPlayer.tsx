@@ -12,6 +12,7 @@ import {
   Repeat,
   Repeat1,
   Heart,
+  ThumbsDown,
   Plus,
   Mic2,
   ListMusic,
@@ -69,7 +70,7 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({ onOpenAddToP
     removeFromQueue,
   } = usePlayer();
 
-  const { isLiked, toggleLike, createPlaylist } = useLibrary();
+  const { isLiked, toggleLike, isDisliked, toggleDislike, createPlaylist } = useLibrary();
   const [subView, setSubView] = useState<'player' | 'lyrics' | 'queue'>('player');
   const [showPitch, setShowPitch] = useState(false);
   const [queueSavedNotice, setQueueSavedNotice] = useState(false);
@@ -84,6 +85,7 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({ onOpenAddToP
   if (!isFullScreenPlayerOpen || !currentTrack) return null;
 
   const liked = isLiked(currentTrack.id);
+  const disliked = isDisliked(currentTrack.id);
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const bufferedPct = duration > 0 ? Math.min(100, (buffered / duration) * 100) : 0;
 
@@ -206,17 +208,38 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({ onOpenAddToP
                   {currentTrack.album ? ` · ${currentTrack.album}` : ''}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => toggleLike(currentTrack)}
-                className={`p-3 rounded-full transition shrink-0 cursor-pointer ${
-                  liked
-                    ? 'bg-[var(--theme-badge-bg)] text-[var(--theme-accent)]'
-                    : 'bg-white/10 text-white/70 hover:text-white'
-                }`}
-              >
-                <Heart className={`w-5 h-5 ${liked ? 'fill-current' : ''}`} />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => toggleDislike(currentTrack)}
+                  className={`p-3 rounded-full transition shrink-0 cursor-pointer ${
+                    disliked
+                      ? 'bg-red-500/20 text-red-400'
+                      : 'bg-white/10 text-white/70 hover:text-red-400'
+                  }`}
+                  title={
+                    disliked
+                      ? 'Quitar de No me gusta'
+                      : 'No me gusta (ajustar recomendaciones)'
+                  }
+                  aria-label="No me gusta"
+                >
+                  <ThumbsDown className={`w-5 h-5 ${disliked ? 'fill-current' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleLike(currentTrack)}
+                  className={`p-3 rounded-full transition shrink-0 cursor-pointer ${
+                    liked
+                      ? 'bg-[var(--theme-badge-bg)] text-[var(--theme-accent)]'
+                      : 'bg-white/10 text-white/70 hover:text-white'
+                  }`}
+                  title={liked ? 'Quitar de favoritos' : 'Añadir a favoritos'}
+                  aria-label="Favorito"
+                >
+                  <Heart className={`w-5 h-5 ${liked ? 'fill-current' : ''}`} />
+                </button>
+              </div>
             </div>
           </div>
         )}

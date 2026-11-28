@@ -1,6 +1,7 @@
 import type { Track } from '../types/music';
 import { ROCK_ANTHOLOGY } from '../data/rockAnthology';
 import { streamResolver } from './streamResolver';
+import { recommendationService } from './recommendationService';
 
 export type RpmPreset = '33' | '45' | '78' | 'custom';
 
@@ -371,6 +372,7 @@ class BpmService {
 
     const isSingleMusicSong = (t: Track) => {
       if (!isMusicTrack(t)) return false;
+      if (recommendationService.isTrackDislikedOrBlocked(t)) return false;
       // Reject live streams (0s), short clips (< 1m30s), and long compilations/albums/concerts (> 9 min)
       if (!t.duration || t.duration < 90 || t.duration > 540) return false;
       const label = `${t.title || ''} ${t.artist || ''}`.toLowerCase();

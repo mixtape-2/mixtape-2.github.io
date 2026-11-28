@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Play,
   Heart,
+  ThumbsDown,
   Gauge,
   FileSpreadsheet,
   QrCode,
@@ -53,7 +54,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenSyncModal,
   onAddTrackToPlaylist,
 }) => {
-  const { playlists, likedTracks } = useLibrary();
+  const {
+    playlists,
+    likedTracks,
+    dislikedTracks,
+    dislikedArtists,
+    isDisliked,
+    isArtistDisliked,
+    toggleDislike,
+  } = useLibrary();
   const { playTrack, playTape } = usePlayer();
 
   const [newReleases, setNewReleases] = useState<Track[]>([]);
@@ -150,7 +159,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [likedTracks.length, playlists.length]);
+  }, [likedTracks.length, playlists.length, dislikedTracks.length, dislikedArtists.length]);
+
+  const visibleNewReleases = newReleases.filter(
+    (t) => !isDisliked(t.id) && !isArtistDisliked(t.artist)
+  );
+  const visibleDiscoveryWindows = discoveryWindows
+    .map((w) => ({
+      ...w,
+      tracks: w.tracks.filter((t) => !isDisliked(t.id) && !isArtistDisliked(t.artist)),
+    }))
+    .filter((w) => w.tracks.length > 0);
+  const visibleChannels = channels.filter(
+    (t) => !isDisliked(t.id) && !isArtistDisliked(t.artist)
+  );
 
   return (
     <div className="space-y-8 pb-8">
@@ -197,17 +219,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </h2>
           </div>
 
-          {loading && newReleases.length === 0 ? (
+          {loading && visibleNewReleases.length === 0 ? (
             <div className="py-8 flex items-center justify-center gap-2 text-xs text-[var(--text-muted)] rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
               <Loader2 className="w-4 h-4 animate-spin text-[var(--theme-accent)]" />
               Buscando novedades musicales para ti...
             </div>
-          ) : newReleases.length > 0 ? (
+          ) : visibleNewReleases.length > 0 ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 lg:gap-5">
-              {newReleases.map((track) => (
+              {visibleNewReleases.map((track) => (
                 <div
                   key={track.id}
-                  onClick={() => playTrack(track, newReleases)}
+                  onClick={() => playTrack(track, visibleNewReleases)}
                   className="group p-3 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] transition cursor-pointer"
                 >
                   <div className="relative aspect-square rounded-xl overflow-hidden bg-black/30 mb-3">
@@ -217,6 +239,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       loading="lazy"
                       className="w-full h-full object-cover"
                     />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleDislike(track);
+                      }}
+                      className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/65 hover:bg-red-500/90 text-white/80 hover:text-white flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 transition cursor-pointer"
+                      title="No me gusta (ocultar y ajustar recomendaciones)"
+                      aria-label="No me gusta"
+                    >
+                      <ThumbsDown className="w-3.5 h-3.5" />
+                    </button>
                     <div className="absolute right-2.5 bottom-2.5 w-10 h-10 rounded-full bg-[var(--theme-accent)] text-white flex items-center justify-center opacity-0 group-hover:opacity-100 shadow-lg transition-opacity">
                       <Play className="w-4.5 h-4.5 fill-current ml-0.5" />
                     </div>
@@ -429,7 +463,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       ) : (
         <>
-          {discoveryWindows.map((win) =>
+          {visibleDiscoveryWindows.map((win) =>
             win.tracks.length > 0 ? (
               <section key={win.id}>
                 <div className="mb-3">
@@ -452,6 +486,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           loading="lazy"
                           className="w-full h-full object-cover"
                         />
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleDislike(track);
+                          }}
+                          className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/65 hover:bg-red-500/90 text-white/80 hover:text-white flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 transition cursor-pointer"
+                          title="No me gusta (ocultar y ajustar recomendaciones)"
+                          aria-label="No me gusta"
+                        >
+                          <ThumbsDown className="w-3.5 h-3.5" />
+                        </button>
                         <div className="absolute right-2.5 bottom-2.5 w-10 h-10 rounded-full bg-[var(--theme-accent)] text-white flex items-center justify-center opacity-0 group-hover:opacity-100 shadow-lg transition-opacity">
                           <Play className="w-4.5 h-4.5 fill-current ml-0.5" />
                         </div>
@@ -470,7 +516,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           )}
 
           {/* Continuous Channels / Live Concerts */}
-          {channels.length > 0 && (
+          {visibleChannels.length > 0 && (
             <section>
               <div className="flex items-center gap-2 mb-3">
                 <Radio className="w-4 h-4 text-[var(--theme-accent)]" />
@@ -479,10 +525,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </h2>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {channels.map((ch) => (
+                {visibleChannels.map((ch) => (
                   <div
                     key={ch.id}
-                    onClick={() => playTrack(ch, channels)}
+                    onClick={() => playTrack(ch, visibleChannels)}
                     className="group flex items-center gap-3 p-3 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] border border-[var(--border-subtle)] transition cursor-pointer"
                   >
                     <div className="w-14 h-14 rounded-xl overflow-hidden bg-black/30 shrink-0 relative">
@@ -503,6 +549,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         {ch.artist}
                       </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleDislike(ch);
+                      }}
+                      className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-red-400 sm:opacity-0 sm:group-hover:opacity-100 transition shrink-0 cursor-pointer"
+                      title="No me gusta"
+                      aria-label="No me gusta"
+                    >
+                      <ThumbsDown className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 ))}
               </div>

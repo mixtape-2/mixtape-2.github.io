@@ -184,8 +184,64 @@ class RecommendationService {
     return /\bpodcast\b|\baudiolibro\b|\bepisodio\b|\bcap[ií]tulo\b/.test(lower);
   }
 
+  private getDislikedProfile(): {
+    dislikedTrackIds: Set<string>;
+    dislikedArtistCounts: Map<string, number>;
+    blockedArtists: Set<string>;
+  } {
+    const dislikedTrackIds = new Set<string>();
+    const dislikedArtistCounts = new Map<string, number>();
+    const blockedArtists = new Set<string>();
+
+    try {
+      const rawTracks = localStorage.getItem('mixtape_disliked_tracks_v1');
+      if (rawTracks) {
+        const parsed: Track[] = JSON.parse(rawTracks);
+        if (Array.isArray(parsed)) {
+          for (const t of parsed) {
+            if (!t) continue;
+            if (t.id) dislikedTrackIds.add(t.id);
+            if (t.youtubeId) dislikedTrackIds.add(t.youtubeId);
+            const cleanArtist = this.cleanArtistName(t.artist || '').toLowerCase();
+            if (cleanArtist) {
+              const next = (dislikedArtistCounts.get(cleanArtist) || 0) + 1;
+              dislikedArtistCounts.set(cleanArtist, next);
+              // 2+ disliked tracks from the same artist automatically suppress that artist in recommendations
+              if (next >= 2) blockedArtists.add(cleanArtist);
+            }
+          }
+        }
+      }
+      const rawArtists = localStorage.getItem('mixtape_disliked_artists_v1');
+      if (rawArtists) {
+        const parsedArtists: string[] = JSON.parse(rawArtists);
+        if (Array.isArray(parsedArtists)) {
+          for (const a of parsedArtists) {
+            const clean = this.cleanArtistName(a || '').toLowerCase();
+            if (clean) blockedArtists.add(clean);
+          }
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    return { dislikedTrackIds, dislikedArtistCounts, blockedArtists };
+  }
+
+  public isTrackDislikedOrBlocked(track: Track): boolean {
+    if (!track) return false;
+    const { dislikedTrackIds, blockedArtists } = this.getDislikedProfile();
+    if (dislikedTrackIds.has(track.id) || (track.youtubeId && dislikedTrackIds.has(track.youtubeId))) {
+      return true;
+    }
+    const cleanArtist = this.cleanArtistName(track.artist || '').toLowerCase();
+    if (cleanArtist && blockedArtists.has(cleanArtist)) return true;
+    return false;
+  }
+
   /**
-   * Analyze user tastes and return weighted top artists & keywords (music only — strictly excludes podcasts)
+   * Analyze user tastes and return weighted top artists & keywords (music only — strictly excludes podcasts & disliked artists)
    */
   analyzeTastes(
     likedTracks: Track[],
@@ -194,6 +250,7 @@ class RecommendationService {
     recentTracks: Track[] = []
   ): { artist: string; score: number }[] {
     const scores: Record<string, number> = {};
+    const { dislikedArtistCounts, blockedArtists } = this.getDislikedProfile();
 
     // 1. Liked tracks (weight 3)
     for (const track of likedTracks) {
@@ -228,7 +285,6 @@ class RecommendationService {
     for (const query of searchHistory) {
       const term = query.trim();
       if (term.length > 2 && !this.isPodcastQuery(term)) {
-        // Simple heuristic: query might be an artist
         const clean = this.cleanArtistName(term);
         if (clean) {
           scores[clean] = (scores[clean] || 0) + 1;
@@ -236,11 +292,24 @@ class RecommendationService {
       }
     }
 
-    // Sort descending by score
+    // 5. Apply negative feedback from disliked tracks & blocked artists
+    for (const artistKey of Object.keys(scores)) {
+      const lower = artistKey.toLowerCase();
+      if (blockedArtists.has(lower)) {
+        delete scores[artistKey];
+        continue;
+      }
+      const dislikeCount = dislikedArtistCounts.get(lower) || 0;
+      if (dislikeCount > 0) {
+        scores[artistKey] -= dislikeCount * 6;
+      }
+    }
+
+    // Sort descending by score, keeping only positively scored artists
     return Object.entries(scores)
       .map(([artist, score]) => ({ artist, score }))
-      .sort((a, b) => b.score - a.score)
-      .filter((item) => item.artist.length > 1);
+      .filter((item) => item.artist.length > 1 && item.score > 0)
+      .sort((a, b) => b.score - a.score);
   }
 
   private cleanArtistName(raw: string): string {
@@ -403,9 +472,10 @@ class RecommendationService {
     const searchHistory = this.getSearchHistory();
     const tastes = this.analyzeTastes(likedTracks, playlists, searchHistory, recentTracks);
 
-    // 1. Gather all known artists and track IDs to strictly exclude them
-    const knownArtists = new Set<string>();
-    const knownTrackIds = new Set<string>();
+    // 1. Gather all known artists, track IDs, and disliked items to strictly exclude them
+    const { dislikedTrackIds, blockedArtists } = this.getDislikedProfile();
+    const knownArtists = new Set<string>(blockedArtists);
+    const knownTrackIds = new Set<string>(dislikedTrackIds);
 
     const registerArtist = (name: string) => {
       const clean = this.cleanArtistName(name).toLowerCase();
@@ -793,11 +863,13 @@ class RecommendationService {
       console.warn('Failed to fetch new releases for user:', e);
     }
 
-    // Filter out tracks already in likedTracks so they are genuinely new
+    // Filter out tracks already in likedTracks or marked as disliked/blocked
     const likedIds = new Set(likedTracks.map((t) => t.id));
-    const filtered = newTracks.filter((t) => !likedIds.has(t.id));
+    const filtered = newTracks.filter(
+      (t) => !likedIds.has(t.id) && !this.isTrackDislikedOrBlocked(t)
+    );
 
-    return (filtered.length > 0 ? filtered : newTracks).slice(0, 9);
+    return (filtered.length > 0 ? filtered : newTracks.filter((t) => !this.isTrackDislikedOrBlocked(t))).slice(0, 9);
   }
 
   /**
@@ -911,15 +983,17 @@ class RecommendationService {
 
       const pickBestLongPlay = (res: PromiseSettledResult<Track[]>): Track | null => {
         if (res.status === 'fulfilled' && Array.isArray(res.value) && res.value.length > 0) {
+          const allowed = res.value.filter((t) => !this.isTrackDislikedOrBlocked(t));
+          if (allowed.length === 0) return null;
           // Prefer tracks that are long (> 600s or containing "full" / "live" / "album")
-          const longTrack = res.value.find(
+          const longTrack = allowed.find(
             (t) =>
               (t.duration && t.duration >= 600) ||
               t.title.toLowerCase().includes('concert') ||
               t.title.toLowerCase().includes('album') ||
               t.title.toLowerCase().includes('live')
           );
-          return longTrack || res.value[0];
+          return longTrack || allowed[0];
         }
         return null;
       };

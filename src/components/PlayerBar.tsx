@@ -13,6 +13,7 @@ import {
   Volume2,
   VolumeX,
   Heart,
+  ThumbsDown,
   Plus,
   ListMusic,
   Mic2,
@@ -62,13 +63,14 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenAddToPlaylist }) => 
     setLyricsOpen,
   } = usePlayer();
 
-  const { isLiked, toggleLike } = useLibrary();
+  const { isLiked, toggleLike, isDisliked, toggleDislike } = useLibrary();
   const [showPitchPopover, setShowPitchPopover] = useState(false);
   const [prevVol, setPrevVol] = useState(0.8);
 
   if (!currentTrack) return null;
 
   const liked = isLiked(currentTrack.id);
+  const disliked = isDisliked(currentTrack.id);
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const bufferedPct = duration > 0 ? Math.min(100, (buffered / duration) * 100) : 0;
 
@@ -220,6 +222,22 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenAddToPlaylist }) => 
               title={liked ? 'Quitar de favoritos' : 'Añadir a favoritos'}
             >
               <Heart className={`w-4 h-4 ${liked ? 'fill-current' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleDislike(currentTrack)}
+              className={`p-1.5 rounded-lg transition cursor-pointer ${
+                disliked
+                  ? 'text-red-400'
+                  : 'text-[var(--text-muted)] hover:text-red-400'
+              }`}
+              title={
+                disliked
+                  ? 'Quitar de No me gusta'
+                  : 'No me gusta (ajustar recomendaciones)'
+              }
+            >
+              <ThumbsDown className={`w-4 h-4 ${disliked ? 'fill-current' : ''}`} />
             </button>
             <button
               type="button"
