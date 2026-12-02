@@ -375,8 +375,8 @@ class StreamResolver {
   private async performStreamResolution(
     youtubeId: string,
     excludeOrigin?: string,
-    _title?: string,
-    _artist?: string
+    title?: string,
+    artist?: string
   ): Promise<string | null> {
     // 1. Resolve verified direct videoplayback URL via staggered 5-node companion race (exact youtubeId, 100% ad-free)
     try {
@@ -386,11 +386,166 @@ class StreamResolver {
       // Ignored
     }
 
-    // 2. Final direct companion URL for the EXACT youtubeId (never substitute an unrelated Audius track/remix)
+    // 2. If the original YouTube Music Art Track / Topic ID fails (e.g. HTTP 500 on OLAK5uy_ albums),
+    //    automatically find an equivalent official audio/video upload of the exact same song & artist
+    //    that resolves cleanly to a verified ad-free direct stream (works with screen off!).
+    if (title && title.trim().length > 1) {
+      try {
+        const altUrl = await this.resolveAlternateYouTubeStream(
+          youtubeId,
+          title,
+          artist || '',
+          excludeOrigin
+        );
+        if (altUrl) return altUrl;
+      } catch {
+        // Ignored
+      }
+    }
+
+    // 3. Final direct companion URL for the EXACT youtubeId (never substitute an unrelated track)
     const fallbackNode =
       this.COMPANION_NODES.find((n) => !excludeOrigin || !n.includes(excludeOrigin)) ||
       this.COMPANION_NODES[0];
     return this.getDirectStreamUrl(youtubeId, 140, fallbackNode);
+  }
+
+  /**
+   * Finds an alternate playable YouTube upload (official audio / official video / lyric video)
+   * for the exact same song & artist when a YouTube Music Art Track ID returns 500 on companion nodes.
+   */
+  private async resolveAlternateYouTubeStream(
+    originalId: string,
+    rawTitle: string,
+    rawArtist: string,
+    excludeOrigin?: string
+  ): Promise<string | null> {
+    const cleanText = (s: string) =>
+      (s || '')
+        .replace(/\s*-\s*Topic$/i, '')
+        .replace(/\s*VEVO$/i, '')
+        .replace(/\s*Official$/i, '')
+        .replace(/\(.*?(remaster|explicit|deluxe|bonus|version|edit|album).*?\)/gi, '')
+        .replace(/\[.*?(remaster|explicit|deluxe|bonus|version|edit|album).*?\]/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const norm = (s: string) =>
+      s
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const cleanTitle = cleanText(rawTitle);
+    const cleanArtist = cleanText(rawArtist);
+    if (!cleanTitle) return null;
+
+    const query = cleanArtist
+      ? `${cleanArtist} ${cleanTitle} official audio`
+      : `${cleanTitle} official audio`;
+
+    let candidates = await this.searchYouTubeLive(query, 1);
+    if (candidates.length === 0 && cleanArtist) {
+      candidates = await this.searchYouTubeLive(`${cleanArtist} ${cleanTitle}`, 1);
+    }
+    if (candidates.length === 0) return null;
+
+    const origNormTitle = norm(cleanTitle);
+    const origNormArtist = norm(cleanArtist);
+    const titleWords = origNormTitle.split(' ').filter((w) => w.length >= 2);
+    const artistWords = origNormArtist.split(' ').filter((w) => w.length >= 2);
+
+    const unwantedTerms = [
+      'karaoke',
+      'instrumental',
+      'cover',
+      'nightcore',
+      'slowed',
+      'reverb',
+      '8d audio',
+      'remix',
+      'reaction',
+      'tutorial',
+      'guitar lesson',
+      'drum cover',
+      'bass cover',
+      'piano cover',
+      'full album',
+      'live at',
+      'live in',
+      'concert',
+    ];
+
+    const scored: Array<{ id: string; score: number }> = [];
+    const seenIds = new Set<string>([originalId]);
+
+    for (const c of candidates) {
+      const vid = c.youtubeId || c.id;
+      if (!vid || vid.length !== 11 || seenIds.has(vid)) continue;
+      seenIds.add(vid);
+
+      // Skip excessively long videos (e.g. full album uploads > 12 min)
+      if (c.duration && c.duration > 720) continue;
+
+      const candTitleNorm = norm(c.title || '');
+      const candArtistNorm = norm(c.artist || '');
+      const candCombined = `${candArtistNorm} ${candTitleNorm}`;
+
+      // Reject unwanted variants unless the original title explicitly contains that term
+      let rejected = false;
+      for (const bad of unwantedTerms) {
+        if (candTitleNorm.includes(bad) && !origNormTitle.includes(bad)) {
+          rejected = true;
+          break;
+        }
+      }
+      if (rejected) continue;
+
+      // Require title word match
+      const matchedTitleWords = titleWords.filter((w) => candTitleNorm.includes(w)).length;
+      if (titleWords.length > 0 && matchedTitleWords < Math.ceil(titleWords.length * 0.6)) {
+        continue;
+      }
+
+      // Require artist match in either uploader or title when artist is known
+      const matchedArtistWords = artistWords.filter((w) => candCombined.includes(w)).length;
+      if (artistWords.length > 0 && matchedArtistWords === 0) {
+        continue;
+      }
+
+      let score = matchedTitleWords * 15 + matchedArtistWords * 20;
+      if (candArtistNorm && origNormArtist && candArtistNorm.includes(origNormArtist)) {
+        score += 35;
+      }
+      if (candTitleNorm.includes('official audio')) score += 40;
+      else if (candTitleNorm.includes('audio')) score += 25;
+      else if (candTitleNorm.includes('official music video') || candTitleNorm.includes('official video')) {
+        score += 20;
+      } else if (candTitleNorm.includes('lyric')) {
+        score += 15;
+      }
+
+      scored.push({ id: vid, score });
+    }
+
+    scored.sort((a, b) => b.score - a.score);
+    const topCandidates = scored.slice(0, 3);
+
+    for (const cand of topCandidates) {
+      try {
+        const verifiedUrl = await this.performCompanionStreamRace(cand.id, excludeOrigin);
+        if (verifiedUrl && verifiedUrl.includes('/videoplayback')) {
+          return verifiedUrl;
+        }
+      } catch {
+        // Try next candidate
+      }
+    }
+
+    return null;
   }
 
   private async performCompanionStreamRace(

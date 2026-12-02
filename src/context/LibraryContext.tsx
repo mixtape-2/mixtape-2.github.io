@@ -177,6 +177,9 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
           if (merged.settingsBundle!.userSettings?.skipSponsors !== undefined) {
             audioEngine.setSkipSponsors(merged.settingsBundle!.userSettings.skipSponsors);
           }
+          if (merged.settingsBundle!.userSettings?.strictAdFreeMode !== undefined) {
+            audioEngine.setStrictAdFreeMode(merged.settingsBundle!.userSettings.strictAdFreeMode !== false);
+          }
           if (
             merged.settingsBundle!.userSettings?.crossfadeEnabled !== undefined ||
             merged.settingsBundle!.userSettings?.crossfadeDuration !== undefined
@@ -222,7 +225,9 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
         const savedSettings = localStorage.getItem('pulse_settings');
         if (savedSettings) {
-          setSettings((prev) => ({ ...prev, ...JSON.parse(savedSettings) }));
+          const parsed = JSON.parse(savedSettings);
+          setSettings((prev) => ({ ...prev, ...parsed }));
+          audioEngine.setStrictAdFreeMode(parsed.strictAdFreeMode !== false);
         }
 
         // Pull from QR Cloud Sync room and merge

@@ -1174,7 +1174,9 @@ class AudioEngine {
       const targetDeck = this.audio;
 
       // Synchronously unlock target <audio> element inside the user gesture BEFORE awaiting fetch()!
-      if (!hasPreloadedHit) {
+      // When the screen is locked (document.hidden), avoid calling unlockAudioDeck on an already-unlocked
+      // deck so mobile browsers preserve the active background audio session between album tracks.
+      if (!hasPreloadedHit && !(typeof document !== 'undefined' && document.hidden && this.unlockedDecks.has(targetDeck))) {
         this.unlockAudioDeck(targetDeck);
       }
 
