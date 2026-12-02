@@ -333,7 +333,8 @@ class StreamResolver {
     youtubeId: string,
     excludeOrigin?: string,
     title?: string,
-    artist?: string
+    artist?: string,
+    expectedDuration?: number
   ): Promise<string | null> {
     if (!youtubeId) return null;
 
@@ -350,7 +351,13 @@ class StreamResolver {
       return this.pendingResolutions.get(youtubeId)!;
     }
 
-    const resolutionPromise = this.performStreamResolution(youtubeId, excludeOrigin, title, artist);
+    const resolutionPromise = this.performStreamResolution(
+      youtubeId,
+      excludeOrigin,
+      title,
+      artist,
+      expectedDuration
+    );
     if (!excludeOrigin) {
       this.pendingResolutions.set(youtubeId, resolutionPromise);
     }
@@ -376,7 +383,8 @@ class StreamResolver {
     youtubeId: string,
     excludeOrigin?: string,
     title?: string,
-    artist?: string
+    artist?: string,
+    expectedDuration?: number
   ): Promise<string | null> {
     // 1. Resolve verified direct videoplayback URL via staggered 5-node companion race (exact youtubeId, 100% ad-free)
     try {
@@ -395,7 +403,8 @@ class StreamResolver {
           youtubeId,
           title,
           artist || '',
-          excludeOrigin
+          excludeOrigin,
+          expectedDuration
         );
         if (altUrl) return altUrl;
       } catch {
@@ -412,51 +421,92 @@ class StreamResolver {
 
   /**
    * Finds an alternate playable YouTube upload (official audio / official video / lyric video)
-   * for the exact same song & artist when a YouTube Music Art Track ID returns 500 on companion nodes.
+   * for the EXACT same song & artist when a YouTube Music Art Track ID returns 500 on companion nodes.
+   * Uses strict whole-word and exact-phrase title matching so similar songs by the same artist
+   * (e.g. "Follow Me Down" vs "Take Me Down" by The Pretty Reckless) are NEVER confused.
    */
   private async resolveAlternateYouTubeStream(
     originalId: string,
     rawTitle: string,
     rawArtist: string,
-    excludeOrigin?: string
+    excludeOrigin?: string,
+    expectedDuration?: number
   ): Promise<string | null> {
     const cleanText = (s: string) =>
       (s || '')
         .replace(/\s*-\s*Topic$/i, '')
         .replace(/\s*VEVO$/i, '')
         .replace(/\s*Official$/i, '')
-        .replace(/\(.*?(remaster|explicit|deluxe|bonus|version|edit|album).*?\)/gi, '')
-        .replace(/\[.*?(remaster|explicit|deluxe|bonus|version|edit|album).*?\]/gi, '')
+        .replace(/[–—−]/g, '-')
+        .replace(
+          /\([^(]*\b(?:remaster|remastered|\d{4}|mix|version|edit|deluxe|edition|anniversary|explicit|clean|audio|video|music|lyric|lyrics|hd|hq|4k|visualizer|soundtrack|from|ost|mono|stereo|feat|ft|featuring|bonus|single|album|official)\b[^)]*\)/gi,
+          ''
+        )
+        .replace(
+          /\[[^[]*\b(?:remaster|remastered|\d{4}|mix|version|edit|deluxe|edition|anniversary|explicit|clean|audio|video|music|lyric|lyrics|hd|hq|4k|visualizer|soundtrack|from|ost|mono|stereo|feat|ft|featuring|bonus|single|album|official)\b[^\]]*\]/gi,
+          ''
+        )
+        .replace(
+          /\s*-\s*(?:official\s*(?:music\s*)?(?:audio|video)|lyric\s*video|lyrics|audio|remaster(?:ed)?.*|\d{4}\s*remaster.*|explicit|clean|single\s*version|album\s*version|radio\s*edit|deluxe.*|bonus.*|feat\.?.*|ft\.?.*)$/gi,
+          ''
+        )
         .replace(/\s+/g, ' ')
         .trim();
 
     const norm = (s: string) =>
-      s
+      (s || '')
         .toLowerCase()
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
+        .replace(/&/g, ' and ')
+        .replace(/['’"`´“”]/g, '')
         .replace(/[^a-z0-9\s]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
 
-    const cleanTitle = cleanText(rawTitle);
+    const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
     const cleanArtist = cleanText(rawArtist);
-    if (!cleanTitle) return null;
-
-    const query = cleanArtist
-      ? `${cleanArtist} ${cleanTitle} official audio`
-      : `${cleanTitle} official audio`;
-
-    let candidates = await this.searchYouTubeLive(query, 1);
-    if (candidates.length === 0 && cleanArtist) {
-      candidates = await this.searchYouTubeLive(`${cleanArtist} ${cleanTitle}`, 1);
-    }
-    if (candidates.length === 0) return null;
-
-    const origNormTitle = norm(cleanTitle);
     const origNormArtist = norm(cleanArtist);
-    const titleWords = origNormTitle.split(' ').filter((w) => w.length >= 2);
-    const artistWords = origNormArtist.split(' ').filter((w) => w.length >= 2);
+
+    const extractCoreTitle = (titleStr: string, stripTrailingParens: boolean): string => {
+      let t = cleanText(titleStr);
+      if (stripTrailingParens) {
+        t = t.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s*\[[^\]]*\]\s*/g, ' ');
+      }
+      let n = norm(t);
+      if (origNormArtist && n.startsWith(origNormArtist + ' ')) {
+        n = n.slice(origNormArtist.length).trim();
+      }
+      return n;
+    };
+
+    const rawHasParens = /[([]/.test(cleanText(rawTitle));
+    const origCoreTitle = extractCoreTitle(rawTitle, false);
+    if (!origCoreTitle) return null;
+
+    const TITLE_STOPWORDS = new Set([
+      'the', 'a', 'an', 'of', 'to', 'in', 'on', 'at', 'for', 'and', 'or', 'by',
+      'el', 'la', 'los', 'las', 'de', 'del', 'y', 'o', 'en', 'un', 'una',
+    ]);
+    const METADATA_WORDS = new Set([
+      'official', 'audio', 'video', 'music', 'lyric', 'lyrics', 'hd', 'hq', '4k',
+      'remaster', 'remastered', 'explicit', 'clean', 'album', 'version', 'single',
+      'edit', 'radio', 'original', 'visualizer', 'topic', 'vevo', 'track', 'song',
+      'full', 'high', 'quality', 'stereo', 'mono', 'feat', 'ft', 'featuring',
+      'with', 'bonus', 'deluxe', 'edition', 'mv', 'w',
+    ]);
+
+    const origWords = origCoreTitle.split(' ').filter(Boolean);
+    const origSignificantWords = origWords.filter((w) => !TITLE_STOPWORDS.has(w));
+    const origWordSet = new Set(origWords);
+
+    const artistWords = origNormArtist
+      .split(' ')
+      .filter((w) => !TITLE_STOPWORDS.has(w) && w.length >= 2);
+    const artistWordSet = new Set(origNormArtist.split(' ').filter(Boolean));
+
+    const origPhraseRegex = new RegExp(`\\b${escapeRegex(origCoreTitle)}\\b`);
 
     const unwantedTerms = [
       'karaoke',
@@ -477,72 +527,169 @@ class StreamResolver {
       'live at',
       'live in',
       'concert',
+      'acoustic',
+      'sped up',
+      'mashup',
+      'medley',
     ];
 
-    const scored: Array<{ id: string; score: number }> = [];
     const seenIds = new Set<string>([originalId]);
 
-    for (const c of candidates) {
-      const vid = c.youtubeId || c.id;
-      if (!vid || vid.length !== 11 || seenIds.has(vid)) continue;
-      seenIds.add(vid);
+    const scoreAndFilterCandidates = (candidates: Track[]): Array<{ id: string; score: number }> => {
+      const scored: Array<{ id: string; score: number }> = [];
 
-      // Skip excessively long videos (e.g. full album uploads > 12 min)
-      if (c.duration && c.duration > 720) continue;
+      for (const c of candidates) {
+        const vid = c.youtubeId || c.id;
+        if (!vid || vid.length !== 11 || seenIds.has(vid)) continue;
+        seenIds.add(vid);
 
-      const candTitleNorm = norm(c.title || '');
-      const candArtistNorm = norm(c.artist || '');
-      const candCombined = `${candArtistNorm} ${candTitleNorm}`;
+        // Skip excessively long videos (e.g. full album uploads > 12 min) or tiny clips
+        if (c.duration && c.duration > 720) continue;
+        if (expectedDuration && expectedDuration > 60 && c.duration) {
+          if (c.duration < 45 || c.duration < expectedDuration * 0.45) continue;
+          if (c.duration > Math.max(720, expectedDuration * 2.2)) continue;
+        }
 
-      // Reject unwanted variants unless the original title explicitly contains that term
-      let rejected = false;
-      for (const bad of unwantedTerms) {
-        if (candTitleNorm.includes(bad) && !origNormTitle.includes(bad)) {
-          rejected = true;
-          break;
+        const candTitleNorm = norm(c.title || '');
+        const candArtistNorm = norm(c.artist || '');
+        const candCombinedNorm = `${candArtistNorm} ${candTitleNorm}`;
+
+        // Reject unwanted variants unless the original title explicitly contains that term
+        let rejected = false;
+        for (const bad of unwantedTerms) {
+          const badRegex = new RegExp(`\\b${escapeRegex(bad)}\\b`);
+          if (badRegex.test(candTitleNorm) && !badRegex.test(origCoreTitle)) {
+            rejected = true;
+            break;
+          }
+        }
+        if (rejected) continue;
+
+        const candCoreTitle = extractCoreTitle(c.title || '', !rawHasParens);
+        const candFullWordSet = new Set(candTitleNorm.split(' ').filter(Boolean));
+        const candCoreWords = candCoreTitle.split(' ').filter(Boolean);
+        const candCombinedWordSet = new Set(candCombinedNorm.split(' ').filter(Boolean));
+
+        // 1. Strict whole-word title match (never substring .includes!)
+        const matchedAllWords = origWords.filter((w) => candFullWordSet.has(w)).length;
+        const matchedSigWords = origSignificantWords.filter((w) => candFullWordSet.has(w)).length;
+
+        if (origWords.length <= 4) {
+          // For 1-4 word titles (e.g. "Follow Me Down"), EVERY word must match as a whole word.
+          // This guarantees "Take Me Down" can NEVER match "Follow Me Down".
+          if (matchedAllWords < origWords.length) {
+            continue;
+          }
+        } else {
+          // For 5+ word titles, require at least 90% of significant words and 85% of all words
+          const minSig = Math.ceil(origSignificantWords.length * 0.9);
+          const minAll = Math.ceil(origWords.length * 0.85);
+          if (matchedSigWords < minSig || matchedAllWords < minAll) {
+            continue;
+          }
+        }
+
+        // 2. Exact contiguous phrase check
+        const isExactCoreMatch = candCoreTitle === origCoreTitle;
+        const hasExactPhrase =
+          isExactCoreMatch ||
+          origPhraseRegex.test(candCoreTitle) ||
+          origPhraseRegex.test(candTitleNorm);
+
+        // For 2-3 word titles, words must appear as a contiguous phrase in the same order
+        if (origWords.length >= 2 && origWords.length <= 3 && !hasExactPhrase) {
+          continue;
+        }
+
+        // 3. Guard against extra song-title words (e.g. requesting "Follow Me" must not pick "Follow Me Down")
+        const extraContentWords = candCoreWords.filter(
+          (w) =>
+            !origWordSet.has(w) &&
+            !artistWordSet.has(w) &&
+            !METADATA_WORDS.has(w) &&
+            !TITLE_STOPWORDS.has(w) &&
+            !/^\d{4}$/.test(w) &&
+            !/^\d{1,2}$/.test(w)
+        );
+        if (!isExactCoreMatch && origWords.length <= 3 && extraContentWords.length > 0) {
+          continue;
+        }
+        if (!isExactCoreMatch && extraContentWords.length >= 3) {
+          continue;
+        }
+
+        // 4. Strict whole-word artist match when artist is known
+        let matchedArtistWords = 0;
+        if (artistWords.length > 0) {
+          matchedArtistWords = artistWords.filter((w) => candCombinedWordSet.has(w)).length;
+          const minArtist = artistWords.length <= 2 ? artistWords.length : Math.ceil(artistWords.length * 0.75);
+          if (matchedArtistWords < minArtist) {
+            continue;
+          }
+        }
+
+        let score = matchedAllWords * 15 + matchedArtistWords * 20;
+        if (isExactCoreMatch) score += 120;
+        else if (hasExactPhrase) score += 80;
+        score -= extraContentWords.length * 30;
+
+        if (candArtistNorm && origNormArtist && candArtistNorm.includes(origNormArtist)) {
+          score += 35;
+        }
+        if (candTitleNorm.includes('official audio')) score += 40;
+        else if (candTitleNorm.includes('audio')) score += 25;
+        else if (candTitleNorm.includes('official music video') || candTitleNorm.includes('official video')) {
+          score += 20;
+        } else if (candTitleNorm.includes('lyric')) {
+          score += 15;
+        }
+
+        if (expectedDuration && expectedDuration > 30 && c.duration) {
+          const diff = Math.abs(c.duration - expectedDuration);
+          if (diff <= 15) score += 25;
+          else if (diff <= 35) score += 12;
+          else if (diff > 90) score -= 20;
+        }
+
+        scored.push({ id: vid, score });
+      }
+
+      scored.sort((a, b) => b.score - a.score);
+      return scored;
+    };
+
+    const tryResolveCandidates = async (scored: Array<{ id: string; score: number }>): Promise<string | null> => {
+      for (const cand of scored.slice(0, 4)) {
+        try {
+          const verifiedUrl = await this.performCompanionStreamRace(cand.id, excludeOrigin);
+          if (verifiedUrl && verifiedUrl.includes('/videoplayback')) {
+            return verifiedUrl;
+          }
+        } catch {
+          // Try next candidate
         }
       }
-      if (rejected) continue;
+      return null;
+    };
 
-      // Require title word match
-      const matchedTitleWords = titleWords.filter((w) => candTitleNorm.includes(w)).length;
-      if (titleWords.length > 0 && matchedTitleWords < Math.ceil(titleWords.length * 0.6)) {
-        continue;
-      }
-
-      // Require artist match in either uploader or title when artist is known
-      const matchedArtistWords = artistWords.filter((w) => candCombined.includes(w)).length;
-      if (artistWords.length > 0 && matchedArtistWords === 0) {
-        continue;
-      }
-
-      let score = matchedTitleWords * 15 + matchedArtistWords * 20;
-      if (candArtistNorm && origNormArtist && candArtistNorm.includes(origNormArtist)) {
-        score += 35;
-      }
-      if (candTitleNorm.includes('official audio')) score += 40;
-      else if (candTitleNorm.includes('audio')) score += 25;
-      else if (candTitleNorm.includes('official music video') || candTitleNorm.includes('official video')) {
-        score += 20;
-      } else if (candTitleNorm.includes('lyric')) {
-        score += 15;
-      }
-
-      scored.push({ id: vid, score });
+    // Pass 1: search specifically for official audio of this exact song & artist
+    const query1 = cleanArtist
+      ? `${cleanArtist} ${origCoreTitle} official audio`
+      : `${origCoreTitle} official audio`;
+    const candidates1 = await this.searchYouTubeLive(query1, 1);
+    if (candidates1.length > 0) {
+      const scored1 = scoreAndFilterCandidates(candidates1);
+      const url1 = await tryResolveCandidates(scored1);
+      if (url1) return url1;
     }
 
-    scored.sort((a, b) => b.score - a.score);
-    const topCandidates = scored.slice(0, 3);
-
-    for (const cand of topCandidates) {
-      try {
-        const verifiedUrl = await this.performCompanionStreamRace(cand.id, excludeOrigin);
-        if (verifiedUrl && verifiedUrl.includes('/videoplayback')) {
-          return verifiedUrl;
-        }
-      } catch {
-        // Try next candidate
-      }
+    // Pass 2: broader search (official music video / lyric video / clean upload) with the same strict filter
+    const query2 = cleanArtist ? `${cleanArtist} ${origCoreTitle}` : origCoreTitle;
+    const candidates2 = await this.searchYouTubeLive(query2, 1);
+    if (candidates2.length > 0) {
+      const scored2 = scoreAndFilterCandidates(candidates2);
+      const url2 = await tryResolveCandidates(scored2);
+      if (url2) return url2;
     }
 
     return null;

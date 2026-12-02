@@ -1,5 +1,5 @@
-export const APP_VERSION = '3.19.1';
-export const APP_BUILD = '2026.12.02.2';
+export const APP_VERSION = '3.19.2';
+export const APP_BUILD = '2026.12.02.3';
 export const APP_RELEASE_NAME = 'Mixtape 2 Studio';
 
 /**

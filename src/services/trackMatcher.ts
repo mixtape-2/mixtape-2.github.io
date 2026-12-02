@@ -175,8 +175,11 @@ export function evaluateTrackMatch(
   let titleScore = 0;
   let titleMatched = false;
 
-  // Exact phrase match of cleaned title
-  if (cleanExpTitle.length > 0 && (normCandTitle.includes(cleanExpTitle) || cleanCandTitle.includes(cleanExpTitle))) {
+  const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const exactPhraseRe = cleanExpTitle.length > 0 ? new RegExp(`\\b${escapeRegex(cleanExpTitle)}\\b`, 'i') : null;
+
+  // Exact whole-phrase match of cleaned title
+  if (exactPhraseRe && (exactPhraseRe.test(normCandTitle) || exactPhraseRe.test(cleanCandTitle))) {
     titleMatched = true;
     titleScore = 50;
   } else {
@@ -184,18 +187,18 @@ export function evaluateTrackMatch(
     const expWords = cleanExpTitle.split(' ').filter((w) => !STOPWORDS.has(w) && w.length >= 2);
     if (expWords.length > 0) {
       const matchedWords = expWords.filter((w) => {
-        const re = new RegExp(`\\b${w}\\b`, 'i');
+        const re = new RegExp(`\\b${escapeRegex(w)}\\b`, 'i');
         return re.test(normCandTitle) || re.test(cleanCandTitle);
       });
       const matchRatio = matchedWords.length / expWords.length;
 
-      // 1 or 2 word titles: all core words must match with word boundary
-      if (expWords.length <= 2) {
+      // 1 to 4 word titles (e.g. "Follow Me Down" vs "Take Me Down"): ALL core words must match
+      if (expWords.length <= 4) {
         if (matchedWords.length === expWords.length) {
           titleMatched = true;
           titleScore = 50;
         }
-      } else if (matchRatio >= 0.65) {
+      } else if (matchRatio >= 0.85) {
         titleMatched = true;
         titleScore = Math.round(matchRatio * 45);
       }

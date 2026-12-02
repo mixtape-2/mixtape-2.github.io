@@ -1187,7 +1187,8 @@ class AudioEngine {
               ytId,
               undefined,
               track.title,
-              track.artist
+              track.artist,
+              track.duration
             );
 
         // Guard against race conditions if user changed track or stopped playback while resolving
@@ -1243,7 +1244,8 @@ class AudioEngine {
                   ytId,
                   failedHost,
                   track.title,
-                  track.artist
+                  track.artist,
+                  track.duration
                 );
 
                 if (
@@ -1615,7 +1617,7 @@ class AudioEngine {
     if ((track.source === 'youtube' || track.source === 'audiobook') && track.youtubeId) {
       // Resolve the final verified ad-free videoplayback URL in background and buffer it in the inactive deck
       streamResolver
-        .resolveDirectAudioStream(track.youtubeId, undefined, track.title, track.artist)
+        .resolveDirectAudioStream(track.youtubeId, undefined, track.title, track.artist, track.duration)
         .then((directUrl) => {
           if (directUrl && preloadSeq === this.preloadRequestSeq) {
             bufferInInactiveDeck(directUrl);
