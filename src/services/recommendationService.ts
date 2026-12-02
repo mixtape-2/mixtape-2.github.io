@@ -167,11 +167,15 @@ class RecommendationService {
     if (
       track.source === 'podcast' ||
       track.source === 'audiobook' ||
+      track.source === 'radio' ||
+      Boolean(track.isLive) ||
       track.id.startsWith('pod_') ||
       track.id.startsWith('ab_') ||
       track.id.startsWith('ytab_') ||
+      track.id.startsWith('radio_') ||
       Boolean(track.showId) ||
-      Boolean(track.audiobookId)
+      Boolean(track.audiobookId) ||
+      Boolean(track.radioStationId)
     ) {
       return true;
     }

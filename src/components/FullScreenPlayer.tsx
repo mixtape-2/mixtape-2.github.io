@@ -382,44 +382,54 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({ onOpenAddToP
 
       {/* Bottom Transport Controls */}
       <div className="relative z-10 px-6 sm:px-10 pb-6 pt-3 max-w-2xl w-full mx-auto space-y-4">
-        {/* Progress Bar */}
-        <div>
-          <div className="relative h-5 flex items-center">
-            <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden relative">
-              <div
-                className="absolute left-0 top-0 bottom-0 bg-white/25"
-                style={{ width: `${bufferedPct}%` }}
-              />
-              <div
-                className="absolute left-0 top-0 bottom-0 rounded-full"
-                style={{ width: `${progressPct}%`, backgroundColor: 'var(--theme-accent)' }}
+        {/* Progress Bar or Live Radio Banner */}
+        {currentTrack.source === 'radio' || currentTrack.isLive ? (
+          <div className="flex items-center justify-center gap-2 py-2">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-500/20 border border-red-500/40 text-xs font-bold text-red-300">
+              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+              EN DIRECTO
+            </span>
+            <span className="text-xs text-white/65">Emisión de radio online</span>
+          </div>
+        ) : (
+          <div>
+            <div className="relative h-5 flex items-center">
+              <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden relative">
+                <div
+                  className="absolute left-0 top-0 bottom-0 bg-white/25"
+                  style={{ width: `${bufferedPct}%` }}
+                />
+                <div
+                  className="absolute left-0 top-0 bottom-0 rounded-full"
+                  style={{ width: `${progressPct}%`, backgroundColor: 'var(--theme-accent)' }}
+                />
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={duration || 100}
+                step={0.5}
+                value={Math.min(currentTime, duration || 100)}
+                onChange={(e) => seek(Number(e.target.value))}
+                className="absolute inset-0 w-full opacity-0 cursor-pointer"
               />
             </div>
-            <input
-              type="range"
-              min={0}
-              max={duration || 100}
-              step={0.5}
-              value={Math.min(currentTime, duration || 100)}
-              onChange={(e) => seek(Number(e.target.value))}
-              className="absolute inset-0 w-full opacity-0 cursor-pointer"
-            />
+            <div className="flex justify-between text-xs sm:text-sm font-mono-tech font-semibold text-zinc-200 mt-1.5 tabular-nums">
+              <span>{formatDuration(currentTime)}</span>
+              {scrubDirection && scrubSpeed ? (
+                <button
+                  type="button"
+                  onClick={() => stopScrub(true)}
+                  className="px-2 py-0.5 rounded-full bg-amber-400 text-black font-bold text-[10px] cursor-pointer"
+                >
+                  {scrubDirection === 'forward' ? 'AVANCE' : 'REBOBINADO'} {scrubSpeed}x · Reanudar
+                </button>
+              ) : (
+                <span>{formatDuration(duration)}</span>
+              )}
+            </div>
           </div>
-          <div className="flex justify-between text-xs sm:text-sm font-mono-tech font-semibold text-zinc-200 mt-1.5 tabular-nums">
-            <span>{formatDuration(currentTime)}</span>
-            {scrubDirection && scrubSpeed ? (
-              <button
-                type="button"
-                onClick={() => stopScrub(true)}
-                className="px-2 py-0.5 rounded-full bg-amber-400 text-black font-bold text-[10px] cursor-pointer"
-              >
-                {scrubDirection === 'forward' ? 'AVANCE' : 'REBOBINADO'} {scrubSpeed}x · Reanudar
-              </button>
-            ) : (
-              <span>{formatDuration(duration)}</span>
-            )}
-          </div>
-        </div>
+        )}
 
         {/* Main Transport Buttons */}
         <div className="flex items-center justify-between">

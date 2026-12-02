@@ -1,7 +1,7 @@
 {
   "name": "mixtape-2",
   "private": true,
-  "version": "3.18.2",
+  "version": "3.19.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "firebase": "^13.3.0",
+    "hls.js": "^1.7.4",
     "idb": "^8.0.4",
     "jsqr": "^1.4.0",
     "lucide-react": "^1.72.0",

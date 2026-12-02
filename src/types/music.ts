@@ -25,6 +25,23 @@ export interface AudiobookItem {
   savedAt?: number;
 }
 
+export interface RadioStation {
+  id: string; // Radio Browser stationuuid or curated id
+  name: string;
+  url: string; // Direct HTTPS audio stream URL (.mp3, .aac, .m3u8)
+  favicon?: string;
+  country?: string;
+  countryCode?: string;
+  state?: string;
+  language?: string;
+  tags?: string[];
+  codec?: string;
+  bitrate?: number;
+  hls?: boolean;
+  homepage?: string;
+  savedAt?: number;
+}
+
 export interface Track {
   id: string;
   title: string;
@@ -44,6 +61,8 @@ export interface Track {
   podcastDescription?: string;
   showId?: string;
   audiobookId?: string;
+  isLive?: boolean;
+  radioStationId?: string;
 }
 
 export type MediaFormat = 'tape' | 'vinyl';

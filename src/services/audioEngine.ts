@@ -1,3 +1,4 @@
+import Hls from 'hls.js';
 import type { Track, SponsorSegment } from '../types/music';
 import { streamResolver } from './streamResolver';
 
@@ -100,6 +101,9 @@ class AudioEngine {
   private preloadedSrcUrl: string | null = null;
   private preloadRequestSeq: number = 0;
   private wakeLock: any = null;
+  private activeHls: Hls | null = null;
+  private liveReconnectTimer: any = null;
+  private liveReconnectAttempts: number = 0;
 
   // Real Web Audio API Analyser for stereo peak metering
   private audioContext: AudioContext | null = null;
@@ -423,6 +427,35 @@ class AudioEngine {
     );
   }
 
+  private isCurrentTrackLive(): boolean {
+    return Boolean(
+      this.currentTrack && (this.currentTrack.source === 'radio' || this.currentTrack.isLive)
+    );
+  }
+
+  private isHlsUrl(url: string): boolean {
+    return /\.m3u8(\?|$|#)/i.test(url) || /\/hls\//i.test(url);
+  }
+
+  private clearLiveReconnect(): void {
+    if (this.liveReconnectTimer) {
+      clearTimeout(this.liveReconnectTimer);
+      this.liveReconnectTimer = null;
+    }
+    this.liveReconnectAttempts = 0;
+  }
+
+  private destroyHls(): void {
+    if (this.activeHls) {
+      try {
+        this.activeHls.destroy();
+      } catch {
+        // Ignored
+      }
+      this.activeHls = null;
+    }
+  }
+
   /**
    * Truly clears an HTMLAudioElement without leaving `deck.src === window.location.href`
    * (setting `deck.src = ''` resolves to the document URL in browsers, which is truthy).
@@ -544,6 +577,7 @@ class AudioEngine {
   }
 
   private checkCrossfadeTrigger(cur: number, dur: number) {
+    if (this.isCurrentTrackLive() || !Number.isFinite(dur)) return;
     if (
       this.crossfadeEnabled &&
       this.crossfadeDuration > 0 &&
@@ -1001,7 +1035,18 @@ class AudioEngine {
   }
 
   private updateMediaSessionPosition(currentTime: number, duration: number) {
-    if (!('mediaSession' in navigator) || !duration || isNaN(duration) || duration <= 0) return;
+    if (!('mediaSession' in navigator)) return;
+    if (this.isCurrentTrackLive() || !duration || !Number.isFinite(duration) || duration <= 0) {
+      try {
+        navigator.mediaSession.setPositionState();
+      } catch {
+        // Ignored on browsers that require arguments
+      }
+      if (this.shouldBePlaying) {
+        navigator.mediaSession.playbackState = 'playing';
+      }
+      return;
+    }
     try {
       navigator.mediaSession.setPositionState({
         duration: duration,
@@ -1289,50 +1334,157 @@ class AudioEngine {
       return res;
     }
 
-    // 2. Direct Audius, podcast, archive audiobook or custom audio stream
+    // 2. Direct Audius, podcast, archive audiobook, live radio (MP3/AAC/HLS) or custom audio stream
     if (track.audioUrl) {
       const targetDeck = this.audio;
+      const isLive = track.source === 'radio' || Boolean(track.isLive);
+      const streamUrl = track.audioUrl;
+
       this.isUsingYouTube = false;
+      this.clearLiveReconnect();
+      this.destroyHls();
       this.releaseWakeLock();
       this.stopYouTubeSync();
       if (!isCrossfade && this.ytPlayer && typeof this.ytPlayer.pauseVideo === 'function') {
         try { this.ytPlayer.pauseVideo(); } catch {}
       }
 
-      try {
+      const startNativeOrHls = async (url: string): Promise<void> => {
+        this.destroyHls();
         this.unlockingDecks.delete(targetDeck);
         targetDeck.loop = false;
-        if (!hasPreloadedHit) {
-          targetDeck.src = track.audioUrl;
-        }
         targetDeck.muted = false;
-        targetDeck.currentTime = startTime && startTime > 0 ? startTime : 0;
-        targetDeck.volume = isCrossfade && (outgoingDeck || outgoingIsYouTube) ? 0 : this.volume;
-        targetDeck.playbackRate = this.playbackRate;
-        if (startTime && startTime > 0) {
-          const seekTarget = startTime;
-          const onLoaded = () => {
-            if (reqId !== this.playRequestSeq) return;
-            try {
-              targetDeck.currentTime = seekTarget;
-            } catch {}
-          };
-          targetDeck.addEventListener('loadedmetadata', onLoaded, { once: true });
+        targetDeck.volume = !isLive && isCrossfade && (outgoingDeck || outgoingIsYouTube) ? 0 : this.volume;
+        targetDeck.playbackRate = isLive ? 1.0 : this.playbackRate;
+
+        const useHls = this.isHlsUrl(url);
+        const supportsNativeHls =
+          useHls &&
+          typeof targetDeck.canPlayType === 'function' &&
+          targetDeck.canPlayType('application/vnd.apple.mpegurl') !== '';
+
+        if (useHls && !supportsNativeHls && Hls.isSupported()) {
+          await new Promise<void>((resolve, reject) => {
+            const hls = new Hls({
+              enableWorker: true,
+              lowLatencyMode: false,
+              backBufferLength: 30,
+              maxBufferLength: 30,
+            });
+            this.activeHls = hls;
+
+            let settled = false;
+            const done = (err?: any) => {
+              if (settled) return;
+              settled = true;
+              if (err) reject(err);
+              else resolve();
+            };
+
+            hls.on(Hls.Events.MANIFEST_PARSED, () => {
+              if (reqId !== this.playRequestSeq) {
+                done();
+                return;
+              }
+              targetDeck
+                .play()
+                .then(() => done())
+                .catch((e) => done(e));
+            });
+
+            hls.on(Hls.Events.ERROR, (_event, data) => {
+              if (!data.fatal) return;
+              if (reqId !== this.playRequestSeq) {
+                this.destroyHls();
+                done();
+                return;
+              }
+              if (data.type === Hls.ErrorTypes.NETWORK_ERROR && this.liveReconnectAttempts < 3) {
+                this.liveReconnectAttempts++;
+                hls.startLoad();
+              } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && this.liveReconnectAttempts < 3) {
+                this.liveReconnectAttempts++;
+                hls.recoverMediaError();
+              } else {
+                this.destroyHls();
+                done(new Error(data.details || 'HLS stream error'));
+              }
+            });
+
+            hls.loadSource(url);
+            hls.attachMedia(targetDeck);
+          });
+        } else {
+          if (!hasPreloadedHit) {
+            targetDeck.src = url;
+          }
+          if (!isLive) {
+            targetDeck.currentTime = startTime && startTime > 0 ? startTime : 0;
+            if (startTime && startTime > 0) {
+              const seekTarget = startTime;
+              const onLoaded = () => {
+                if (reqId !== this.playRequestSeq) return;
+                try {
+                  targetDeck.currentTime = seekTarget;
+                } catch {}
+              };
+              targetDeck.addEventListener('loadedmetadata', onLoaded, { once: true });
+            }
+          }
+          await targetDeck.play();
         }
-        await targetDeck.play();
+      };
+
+      // Auto-reconnect handler for live radio drops (e.g. Wi-Fi -> 4G/5G while screen is off)
+      if (isLive) {
+        const handleLiveDrop = () => {
+          if (reqId !== this.playRequestSeq || !this.shouldBePlaying || !this.isCurrentTrackLive()) {
+            targetDeck.removeEventListener('error', handleLiveDrop);
+            targetDeck.removeEventListener('ended', handleLiveDrop);
+            return;
+          }
+          if (this.liveReconnectAttempts >= 3) {
+            targetDeck.removeEventListener('error', handleLiveDrop);
+            targetDeck.removeEventListener('ended', handleLiveDrop);
+            this.onErrorCallbacks.forEach((cb) =>
+              cb('La emisión en directo se ha interrumpido. Pulsa Reproducir para reconectar.')
+            );
+            return;
+          }
+          this.liveReconnectAttempts++;
+          const delayMs = this.liveReconnectAttempts * 1500;
+          if (this.liveReconnectTimer) clearTimeout(this.liveReconnectTimer);
+          this.liveReconnectTimer = setTimeout(() => {
+            if (reqId !== this.playRequestSeq || !this.shouldBePlaying) return;
+            startNativeOrHls(streamUrl).catch(() => {});
+          }, delayMs);
+        };
+        targetDeck.addEventListener('error', handleLiveDrop);
+        targetDeck.addEventListener('ended', handleLiveDrop);
+      }
+
+      try {
+        await startNativeOrHls(streamUrl);
         if (reqId !== this.playRequestSeq) {
+          this.destroyHls();
           try { targetDeck.pause(); } catch {}
           return true;
         }
         this.unlockedDecks.add(targetDeck);
-        if (isCrossfade && (outgoingDeck || outgoingIsYouTube)) {
+        this.liveReconnectAttempts = 0;
+        if (!isLive && isCrossfade && (outgoingDeck || outgoingIsYouTube)) {
           this.startCrossfadeRamp(outgoingDeck, outgoingIsYouTube, targetDeck, false, this.crossfadeDuration);
         }
         this.notifyState();
         return true;
       } catch (err) {
         if (reqId !== this.playRequestSeq) return true;
-        console.warn('Native audio play error (user interaction required on iOS):', err);
+        console.warn('Native/HLS audio play error:', err);
+        if (isLive) {
+          this.onErrorCallbacks.forEach((cb) =>
+            cb('No se pudo conectar con esta emisora en directo. Prueba otra emisión.')
+          );
+        }
       }
     }
 
@@ -1416,6 +1568,7 @@ class AudioEngine {
    */
   public preloadNextTrack(track: Track): void {
     if (!track || typeof window === 'undefined') return;
+    if (track.source === 'radio' || track.isLive) return;
     if (this.crossfadeInterval) return; // Don't clobber outgoing deck during an active crossfade
     const otherIdx: 0 | 1 = this.activeDeckIndex === 0 ? 1 : 0;
     if (
@@ -1496,6 +1649,7 @@ class AudioEngine {
       clearInterval(this.crossfadeInterval);
       this.crossfadeInterval = null;
     }
+    this.clearLiveReconnect();
     this.shouldBePlaying = false;
     this.releaseWakeLock();
     this.stopBackgroundAudioAnchor();
@@ -1517,6 +1671,8 @@ class AudioEngine {
     this.preloadedTrackId = null;
     this.preloadedDeckIndex = null;
     this.preloadedSrcUrl = null;
+    this.clearLiveReconnect();
+    this.destroyHls();
     this.pause();
     if ('mediaSession' in navigator) {
       try {
@@ -1535,6 +1691,7 @@ class AudioEngine {
   }
 
   public seek(seconds: number): void {
+    if (this.isCurrentTrackLive()) return;
     if (this.crossfadeInterval) {
       clearInterval(this.crossfadeInterval);
       this.crossfadeInterval = null;

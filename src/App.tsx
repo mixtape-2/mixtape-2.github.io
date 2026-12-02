@@ -25,6 +25,7 @@ import { HomeView } from './components/HomeView';
 import { ExploreView } from './components/ExploreView';
 import { LibraryView } from './components/LibraryView';
 import { PodcastsView } from './components/PodcastsView';
+import { RadioView } from './components/RadioView';
 import { AudiobooksView } from './components/AudiobooksView';
 import { KidsView } from './components/KidsView';
 import { PlaylistModal } from './components/PlaylistModal';
@@ -349,6 +350,8 @@ const AppContent: React.FC = () => {
                     onAddTrackToPlaylist={handleOpenAddToPlaylist}
                   />
                 )}
+
+                {activeTab === 'radio' && <RadioView />}
 
                 {activeTab === 'podcasts' && (
                   <PodcastsView onAddTrackToPlaylist={handleOpenAddToPlaylist} />

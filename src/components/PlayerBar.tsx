@@ -71,8 +71,17 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenAddToPlaylist }) => 
 
   const liked = isLiked(currentTrack.id);
   const disliked = isDisliked(currentTrack.id);
-  const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
-  const bufferedPct = duration > 0 ? Math.min(100, (buffered / duration) * 100) : 0;
+  const isLiveRadio = currentTrack.source === 'radio' || Boolean(currentTrack.isLive);
+  const progressPct = isLiveRadio
+    ? 100
+    : duration > 0
+    ? Math.min(100, (currentTime / duration) * 100)
+    : 0;
+  const bufferedPct = isLiveRadio
+    ? 100
+    : duration > 0
+    ? Math.min(100, (buffered / duration) * 100)
+    : 0;
 
   const toggleMute = () => {
     if (volume > 0) {
@@ -368,42 +377,54 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({ onOpenAddToPlaylist }) => 
             )}
           </div>
 
-          {/* Interactive Seekbar */}
-          <div className="w-full flex items-center gap-2.5">
-            <span className="text-xs font-mono-tech font-semibold text-[var(--text-secondary)] w-12 text-right tabular-nums">
-              {formatDuration(currentTime)}
-            </span>
+          {/* Interactive Seekbar or Live Indicator */}
+          {isLiveRadio ? (
+            <div className="w-full flex items-center justify-center gap-2 py-0.5">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/15 border border-red-500/35 text-[11px] font-bold text-red-400">
+                <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                EN DIRECTO
+              </span>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Emisión de radio online
+              </span>
+            </div>
+          ) : (
+            <div className="w-full flex items-center gap-2.5">
+              <span className="text-xs font-mono-tech font-semibold text-[var(--text-secondary)] w-12 text-right tabular-nums">
+                {formatDuration(currentTime)}
+              </span>
 
-            <div className="relative flex-1 h-4 flex items-center group">
-              <div className="w-full h-1 rounded-full bg-[var(--border-strong)] overflow-hidden relative">
-                <div
-                  className="absolute left-0 top-0 bottom-0 bg-white/15"
-                  style={{ width: `${bufferedPct}%` }}
-                />
-                <div
-                  className="absolute left-0 top-0 bottom-0 rounded-full"
-                  style={{
-                    width: `${progressPct}%`,
-                    backgroundColor: 'var(--theme-accent)',
-                  }}
+              <div className="relative flex-1 h-4 flex items-center group">
+                <div className="w-full h-1 rounded-full bg-[var(--border-strong)] overflow-hidden relative">
+                  <div
+                    className="absolute left-0 top-0 bottom-0 bg-white/15"
+                    style={{ width: `${bufferedPct}%` }}
+                  />
+                  <div
+                    className="absolute left-0 top-0 bottom-0 rounded-full"
+                    style={{
+                      width: `${progressPct}%`,
+                      backgroundColor: 'var(--theme-accent)',
+                    }}
+                  />
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={duration || 100}
+                  step={0.5}
+                  value={Math.min(currentTime, duration || 100)}
+                  onChange={(e) => seek(Number(e.target.value))}
+                  className="absolute inset-0 w-full opacity-0 cursor-pointer"
+                  aria-label="Progreso"
                 />
               </div>
-              <input
-                type="range"
-                min={0}
-                max={duration || 100}
-                step={0.5}
-                value={Math.min(currentTime, duration || 100)}
-                onChange={(e) => seek(Number(e.target.value))}
-                className="absolute inset-0 w-full opacity-0 cursor-pointer"
-                aria-label="Progreso"
-              />
-            </div>
 
-            <span className="text-xs font-mono-tech font-semibold text-[var(--text-secondary)] w-12 tabular-nums">
-              {formatDuration(duration)}
-            </span>
-          </div>
+              <span className="text-xs font-mono-tech font-semibold text-[var(--text-secondary)] w-12 tabular-nums">
+                {formatDuration(duration)}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Right: Speed, Lyrics, Queue, Volume, Expand */}

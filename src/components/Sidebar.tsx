@@ -3,6 +3,7 @@ import {
   Home,
   Search,
   Library,
+  Radio,
   Podcast,
   BookOpen,
   Heart,
@@ -60,6 +61,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'home', label: 'Inicio', icon: Home },
     { id: 'explore', label: 'Buscar', icon: Search },
     { id: 'library', label: 'Biblioteca', icon: Library },
+    { id: 'radio', label: 'Radio', icon: Radio },
     { id: 'podcasts', label: 'Podcasts', icon: Podcast },
     { id: 'audiobooks', label: 'Audiolibros', icon: BookOpen },
   ];

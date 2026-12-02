@@ -85,11 +85,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const isMusicTrack = (t: Track) =>
     t.source !== 'podcast' &&
     t.source !== 'audiobook' &&
+    t.source !== 'radio' &&
+    !t.isLive &&
     !t.id.startsWith('pod_') &&
     !t.id.startsWith('ab_') &&
     !t.id.startsWith('ytab_') &&
+    !t.id.startsWith('radio_') &&
     !t.showId &&
-    !t.audiobookId;
+    !t.audiobookId &&
+    !t.radioStationId;
 
   useEffect(() => {
     const recent = playbackHistoryService.getRecentTracks(20).filter(isMusicTrack).slice(0, 10);

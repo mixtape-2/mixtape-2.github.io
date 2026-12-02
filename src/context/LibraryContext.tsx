@@ -1,11 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import type { AudiobookItem, Playlist, PodcastShow, Track, UserSettings } from '../types/music';
+import type { AudiobookItem, Playlist, PodcastShow, RadioStation, Track, UserSettings } from '../types/music';
 import { firebaseService } from '../services/firebase';
 import { syncService, type SyncStateInfo } from '../services/syncService';
 import { audioEngine } from '../services/audioEngine';
 
 const FOLLOWED_PODCASTS_KEY = 'mixtape_followed_podcasts_v1';
 const SAVED_AUDIOBOOKS_KEY = 'mixtape_saved_audiobooks_v1';
+const SAVED_RADIO_STATIONS_KEY = 'mixtape_saved_radio_stations_v1';
 export const DISLIKED_TRACKS_KEY = 'mixtape_disliked_tracks_v1';
 export const DISLIKED_ARTISTS_KEY = 'mixtape_disliked_artists_v1';
 
@@ -16,6 +17,7 @@ interface LibraryContextType {
   dislikedArtists: string[];
   followedPodcasts: PodcastShow[];
   savedAudiobooks: AudiobookItem[];
+  savedRadioStations: RadioStation[];
   settings: UserSettings;
   syncState: SyncStateInfo;
   createPlaylist: (
@@ -58,6 +60,10 @@ interface LibraryContextType {
   toggleFollowPodcast: (show: PodcastShow) => void;
   isAudiobookSaved: (bookId: string) => boolean;
   toggleSaveAudiobook: (book: AudiobookItem) => void;
+  isRadioStationSaved: (stationId: string) => boolean;
+  toggleSaveRadioStation: (station: RadioStation) => void;
+  saveMultipleRadioStations: (stations: RadioStation[]) => void;
+  removeRadioStation: (stationId: string) => void;
   updateSettings: (newSettings: Partial<UserSettings>) => void;
   saveFirebaseCredentials: (config: any) => Promise<boolean>;
   linkSyncCode: (code: string) => Promise<{ success: boolean; error?: string }>;
@@ -700,6 +706,59 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
   };
 
+  const [savedRadioStations, setSavedRadioStations] = useState<RadioStation[]>(() => {
+    try {
+      const raw = localStorage.getItem(SAVED_RADIO_STATIONS_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const isRadioStationSaved = (stationId: string): boolean => {
+    return savedRadioStations.some((s) => s.id === stationId);
+  };
+
+  const toggleSaveRadioStation = (station: RadioStation) => {
+    setSavedRadioStations((prev) => {
+      const exists = prev.some((s) => s.id === station.id);
+      const updated = exists
+        ? prev.filter((s) => s.id !== station.id)
+        : [{ ...station, savedAt: Date.now() }, ...prev];
+      try {
+        localStorage.setItem(SAVED_RADIO_STATIONS_KEY, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+  };
+
+  const saveMultipleRadioStations = (stations: RadioStation[]) => {
+    if (!stations || stations.length === 0) return;
+    setSavedRadioStations((prev) => {
+      const existingIds = new Set(prev.map((s) => s.id));
+      const now = Date.now();
+      const additions = stations
+        .filter((s) => !existingIds.has(s.id))
+        .map((s, idx) => ({ ...s, savedAt: now + idx }));
+      if (additions.length === 0) return prev;
+      const updated = [...additions, ...prev];
+      try {
+        localStorage.setItem(SAVED_RADIO_STATIONS_KEY, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+  };
+
+  const removeRadioStation = (stationId: string) => {
+    setSavedRadioStations((prev) => {
+      const updated = prev.filter((s) => s.id !== stationId);
+      try {
+        localStorage.setItem(SAVED_RADIO_STATIONS_KEY, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+  };
+
   return (
     <LibraryContext.Provider
       value={{
@@ -709,6 +768,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         dislikedArtists,
         followedPodcasts,
         savedAudiobooks,
+        savedRadioStations,
         settings,
         syncState,
         createPlaylist,
@@ -733,6 +793,10 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         toggleFollowPodcast,
         isAudiobookSaved,
         toggleSaveAudiobook,
+        isRadioStationSaved,
+        toggleSaveRadioStation,
+        saveMultipleRadioStations,
+        removeRadioStation,
         updateSettings,
         saveFirebaseCredentials,
         linkSyncCode,
